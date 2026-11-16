@@ -447,12 +447,12 @@ const COPY_BUILT_IN_PRESETS = [
   { id: 'modelInput', name: '型号/输入型号', sep: '/', capUpper: false, sizeSmd: false, tokens: ['model', 'input'], example: 'T225K0402X5R100NCT/输入的原型号' }
 ];
 
-// 用户复制格式配置的 localStorage 读写（lastId=上次使用的预设；custom=自定义预设）
+// 用户复制格式配置的 localStorage 读写（lastId=上次使用的预设；custom=自定义预设；hiddenBuiltIn=被删除的内置预设 id）
 function loadCopyCfg() {
   try { return JSON.parse(localStorage.getItem('bommatch_copy_cfg')) || {}; } catch (e) { return {}; }
 }
-function saveCopyCfg(lastId, custom) {
-  localStorage.setItem('bommatch_copy_cfg', JSON.stringify({ lastId: lastId, custom: custom }));
+function saveCopyCfg(lastId, custom, hiddenBuiltIn) {
+  localStorage.setItem('bommatch_copy_cfg', JSON.stringify({ lastId: lastId, custom: custom, hiddenBuiltIn: hiddenBuiltIn || [] }));
 }
 
 new Vue({
@@ -537,6 +537,8 @@ new Vue({
       // 复制格式：上次使用的预设 id + 自定义预设（localStorage 持久化，mounted 时载入）
       copyCfg: { lastId: 'modelSpec' },
       copyCustomPresets: [],
+      // 被删除的内置预设 id（不丢代码定义，仅从菜单/弹窗隐藏，可一键恢复）
+      copyHiddenBuiltIn: [],
       // 自定义复制格式弹窗（编辑态本身即一份格式配置，可直接用于填充）
       copyDlg: { visible: false, name: '', tokens: [], sep: '/', capUpper: false, sizeSmd: false, rowSep: 'n' },
 
@@ -593,7 +595,8 @@ new Vue({
       // 命名规则悬浮窗
       namingRulesVisible: false,
       namingRulesZoom: 1,
-      namingRulesPos: null
+      namingRulesPos: null,
+      namingRulesTab: 'viiyong'   // 'viiyong'=微容(默认) / 'murata'=村田，弹窗底部 sheet 式页签
     };
   },
 
@@ -614,14 +617,18 @@ new Vue({
       return this.findCopyPreset(this.copyCfg.lastId) || COPY_BUILT_IN_PRESETS[0];
     },
 
-    // 「更多」菜单里列出的复制格式预设（内置除默认「型号/规格」外 + 自定义）
+    // 「更多」菜单里列出的复制格式预设（内置除默认「型号/规格」与被删的 + 自定义）
     copyMenuPresets() {
-      return COPY_BUILT_IN_PRESETS.filter(p => p.id !== 'modelSpec').concat(this.copyCustomPresets);
+      return COPY_BUILT_IN_PRESETS
+        .filter(p => p.id !== 'modelSpec' && !this.copyHiddenBuiltIn.includes(p.id))
+        .concat(this.copyCustomPresets);
     },
 
-    // 弹窗里可载入的全部预设（内置 + 自定义）
+    // 弹窗里可载入的全部预设（内置除被删的 + 自定义）
     copyDlgPresetList() {
-      return COPY_BUILT_IN_PRESETS.concat(this.copyCustomPresets);
+      return COPY_BUILT_IN_PRESETS
+        .filter(p => !this.copyHiddenBuiltIn.includes(p.id))
+        .concat(this.copyCustomPresets);
     },
 
     // 弹窗实时预览：取前 2 条勾选行按当前编辑态填充
@@ -1348,7 +1355,7 @@ new Vue({
     // 记住上次使用的预设（下次点「复制详细信息」直接按它复制）
     setCopyLast(id) {
       this.copyCfg.lastId = id;
-      saveCopyCfg(id, this.copyCustomPresets);
+      saveCopyCfg(id, this.copyCustomPresets, this.copyHiddenBuiltIn);
     },
 
     // 按预设复制勾选行；多行按 rowSep 分隔（t=Tab 可直贴 Excel 自动分列）
@@ -1410,15 +1417,29 @@ new Vue({
       return f ? f.label : t;
     },
 
-    // 删除自定义预设
-    async removeCustomPreset(p) {
-      const ok = await this.$confirm(`删除自定义预设「${p.name}」？`, '提示', {
-        type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消'
-      }).catch(() => null);
+    // 删除预设：自定义 = 从列表移除；内置 = 记入隐藏名单（弹窗可一键恢复）
+    async removePreset(p) {
+      const isCustom = p.id.indexOf('custom_') === 0;
+      const ok = await this.$confirm(
+        isCustom ? `删除自定义预设「${p.name}」？` : `删除内置预设「${p.name}」？（可随时恢复）`,
+        '提示',
+        { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
+      ).catch(() => null);
       if (!ok) return;
-      this.copyCustomPresets = this.copyCustomPresets.filter(x => x.id !== p.id);
+      if (isCustom) {
+        this.copyCustomPresets = this.copyCustomPresets.filter(x => x.id !== p.id);
+      } else {
+        this.copyHiddenBuiltIn = this.copyHiddenBuiltIn.concat([p.id]);
+      }
       if (this.copyCfg.lastId === p.id) this.setCopyLast('modelSpec');
-      else saveCopyCfg(this.copyCfg.lastId, this.copyCustomPresets);
+      else saveCopyCfg(this.copyCfg.lastId, this.copyCustomPresets, this.copyHiddenBuiltIn);
+    },
+
+    // 恢复被删除的内置预设
+    restoreBuiltInPresets() {
+      this.copyHiddenBuiltIn = [];
+      saveCopyCfg(this.copyCfg.lastId, this.copyCustomPresets, []);
+      this.$message.success('已恢复全部内置预设');
     },
 
     // 弹窗「存为预设」：把当前编辑态存为自定义预设（更多菜单里可直接用）
@@ -1441,7 +1462,7 @@ new Vue({
         rowSep: this.copyDlg.rowSep,
         tokens: this.copyDlg.tokens.slice()
       });
-      saveCopyCfg(this.copyCfg.lastId, this.copyCustomPresets);
+      saveCopyCfg(this.copyCfg.lastId, this.copyCustomPresets, this.copyHiddenBuiltIn);
       this.$message.success('已存为预设，可在「更多」菜单直接使用');
     },
 
@@ -2400,10 +2421,11 @@ new Vue({
     // 初始化表格高度
     this.calcTableHeight();
 
-    // 载入复制格式配置（上次使用的预设 + 自定义预设）
+    // 载入复制格式配置（上次使用的预设 + 自定义预设 + 被删的内置预设）
     const cfg = loadCopyCfg();
     if (cfg.lastId) this.copyCfg.lastId = cfg.lastId;
     if (Array.isArray(cfg.custom)) this.copyCustomPresets = cfg.custom;
+    if (Array.isArray(cfg.hiddenBuiltIn)) this.copyHiddenBuiltIn = cfg.hiddenBuiltIn;
 
     // 获取应用版本号（跟随 package.json version，热更新后自动显示新版本）
     ipcRenderer.invoke('get-app-version').then(v => {

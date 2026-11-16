@@ -981,6 +981,40 @@
       margin-bottom: 0;
     }
 
+    /* 命名规则弹窗底部页签（仿表格 sheet，皇上 2026-11-12 钦定） */
+    .naming-rules-popup-tabs {
+      display: flex;
+      gap: 2px;
+      padding: 6px 12px 0 12px;
+      border-top: 1px solid var(--color-border);
+      background: var(--color-background-secondary);
+      flex-shrink: 0;
+    }
+
+    .naming-rules-tab {
+      font-size: 12px;
+      line-height: 1;
+      padding: 6px 16px;
+      border: 1px solid var(--color-border);
+      border-bottom: none;
+      border-radius: 4px 4px 0 0;
+      color: var(--color-text-secondary);
+      cursor: pointer;
+      user-select: none;
+      transition: color 0.15s, background 0.15s;
+    }
+
+    .naming-rules-tab:hover {
+      color: var(--color-text-primary);
+    }
+
+    .naming-rules-tab.active {
+      background: var(--color-accent);
+      border-color: var(--color-accent);
+      color: #fff;
+      font-weight: 600;
+    }
+
     /* Element UI 覆盖 - 滚动条 */
     ::-webkit-scrollbar {
       width: 8px;
@@ -2237,21 +2271,35 @@
         </div>
       </div>
       <div class="naming-rules-popup-body" @wheel="handleNamingRulesWheel">
-        <img src="data/1.png" :style="{ width: (100 * namingRulesZoom) + '%' }" alt="命名规则 1">
-        <img src="data/2.png" :style="{ width: (100 * namingRulesZoom) + '%' }" alt="命名规则 2">
-        <img src="data/3.png" :style="{ width: (100 * namingRulesZoom) + '%' }" alt="命名规则 3">
+        <template v-if="namingRulesTab === 'murata'">
+          <img src="data/murata_01.png" :style="{ width: (100 * namingRulesZoom) + '%' }" alt="村田命名规则 1">
+          <img src="data/murata_02.png" :style="{ width: (100 * namingRulesZoom) + '%' }" alt="村田命名规则 2">
+          <img src="data/murata_03.png" :style="{ width: (100 * namingRulesZoom) + '%' }" alt="村田命名规则 3">
+          <img src="data/murata_04.png" :style="{ width: (100 * namingRulesZoom) + '%' }" alt="村田命名规则 4">
+        </template>
+        <template v-else>
+          <img src="data/1.png" :style="{ width: (100 * namingRulesZoom) + '%' }" alt="命名规则 1">
+          <img src="data/2.png" :style="{ width: (100 * namingRulesZoom) + '%' }" alt="命名规则 2">
+          <img src="data/3.png" :style="{ width: (100 * namingRulesZoom) + '%' }" alt="命名规则 3">
+        </template>
+      </div>
+      <div class="naming-rules-popup-tabs">
+        <div :class="['naming-rules-tab', { active: namingRulesTab !== 'murata' }]" @click="namingRulesTab = 'viiyong'">微容</div>
+        <div :class="['naming-rules-tab', { active: namingRulesTab === 'murata' }]" @click="namingRulesTab = 'murata'">村田</div>
       </div>
     </div>
 
     <!-- 自定义复制格式弹窗：预设胶囊 / 模板胶囊编辑 / 实时预览 -->
     <el-dialog title="自定义复制格式" :visible.sync="copyDlg.visible" width="580px" append-to-body>
       <div style="margin-bottom: 12px;">
-        <div style="font-size: 12px; color: var(--color-text-secondary); margin-bottom: 6px;">常用格式（点击载入；自定义预设可删）</div>
+        <div style="font-size: 12px; color: var(--color-text-secondary); margin-bottom: 6px;">常用格式（点击载入；点 × 删除，内置可恢复）<span
+          v-if="copyHiddenBuiltIn.length > 0" style="color: var(--color-accent); cursor: pointer; margin-left: 6px;"
+          @click="restoreBuiltInPresets">恢复内置预设</span></div>
         <div style="display: flex; flex-wrap: wrap; gap: 6px;">
           <span v-for="p in copyDlgPresetList" :key="p.id" :title="p.example" @click="copyDlgLoadPreset(p)"
             style="cursor: pointer; font-size: 12px; padding: 3px 10px; border-radius: 12px; border: 0.5px solid var(--color-border-tertiary); background: var(--color-background-secondary);">
-            {{ p.name }}<i v-if="p.id.indexOf('custom_') === 0" class="el-icon-close"
-              style="margin-left: 3px; font-size: 11px;" @click.stop="removeCustomPreset(p)"></i>
+            {{ p.name }}<i class="el-icon-close"
+              style="margin-left: 3px; font-size: 11px;" @click.stop="removePreset(p)"></i>
           </span>
         </div>
       </div>
