@@ -416,6 +416,26 @@
       margin-bottom: var(--spacing-form-item);
     }
 
+    /* 单型号解析结果摘要行（所见即所复制） */
+    .parse-result-row {
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .parse-result-text {
+      color: var(--color-text-secondary);
+      word-break: break-all;
+    }
+    .parse-result-copy {
+      padding: 0;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+
     /* 自定义表头列筛选面板（col-filter-head 组件） */
     .col-filter-head {
       display: inline-flex;
@@ -1249,6 +1269,11 @@
               </el-input>
               <div v-if="filterBrandHint" style="margin-top:4px;font-size:12px;color:var(--color-text-tertiary);line-height:1.5;">
                 {{ filterBrandHint }}
+              </div>
+              <!-- 解析结果摘要（所见即所复制），解析成功后显示，行尾可一键复制 -->
+              <div v-if="parseResultText" class="parse-result-row">
+                <span class="parse-result-text">{{ parseResultText }}</span>
+                <el-button type="text" class="parse-result-copy" icon="el-icon-document-copy" title="复制解析结果" @click="copyParseResult"></el-button>
               </div>
               <div class="filter-actions">
                 <el-button type="primary" @click="parseAndFill" style="flex: 1;">

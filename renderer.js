@@ -522,6 +522,9 @@ new Vue({
 
       // 型号筛选结果
       filterResult: null,
+      // 单型号解析结果快照（「复制解析结果」用）：解析成功时存下各字段显示文本，
+      // 复制的是解析时刻的快照，用户随后手改筛选项不影响复制内容；解析失败置空
+      lastParseResult: null,
       filterSearchText: '',
       // 表头列筛选勾选值（key=列 column-key，值=勾选项数组；与搜索框叠加 AND 过滤）
       colFilterActive: { productName: [], inputName: [], features: [], hitCount: [], size: [], tempCharacteristics: [], capacity: [], capacityDeviation: [], voltage: [] },
@@ -643,6 +646,13 @@ new Vue({
     filterBrandHint() {
       const name = (this.filterForm && this.filterForm.productName) || '';
       return matcherCore.detectBrand(name) || '';
+    },
+
+    // 解析结果摘要（所见即所复制）：尺寸/介质/容值/偏差/电压，空段自动省略
+    parseResultText() {
+      const s = this.lastParseResult;
+      if (!s) return '';
+      return [s.size, s.temp, s.cap, s.dev, s.volt].filter(Boolean).join('/');
     },
 
     // 当前 sheet 数据
@@ -1622,6 +1632,7 @@ new Vue({
         }
 
         if (!spec) {
+          this.lastParseResult = null;
           this.$message.warning('无法解析该规格描述或产品型号，请检查格式是否正确');
           return false;
         }
@@ -1733,6 +1744,17 @@ new Vue({
         //    双向同步：GCJ 开、非 GCJ 关——防止上次解析 GCJ 后开关残留，
         //    把非抗震的标准端子型号（GCM/GRT）也按软端子筛（2026-11-17 皇上纠错）
         this.filterForm.softTerminal = !!spec.softTermination;
+
+        // 存解析结果快照（「复制解析结果」用；须在清空输入框之前。
+        // 容值/电压直接取上方回填后的表单显示值，口径天然一致；未解析出的字段不取旧值）
+        this.lastParseResult = {
+          size: spec.size || '',
+          temp: spec.temp || '',
+          cap: (spec.cap !== null && spec.cap !== undefined) ? (this.filterForm.capacityValue + this.filterForm.capacityUnit) : '',
+          dev: spec.dev || '',
+          volt: (spec.volt !== null && spec.volt !== undefined) ? (this.filterForm.voltageValue + 'V') : ''
+        };
+
         // 清空输入框
         this.filterForm.productName = '';
 
@@ -1754,9 +1776,21 @@ new Vue({
         return true;
 
       } catch (err) {
+        this.lastParseResult = null;
         this.$message.error('解析失败: ' + err.message);
         return false;
       }
+    },
+
+    // 复制解析结果：把摘要串写入剪贴板（皇上钦定格式，如 0805/X7R/10uF/±10%/25V）
+    copyParseResult() {
+      const text = this.parseResultText;
+      if (!text) {
+        this.$message.warning('解析结果没有可复制的字段');
+        return;
+      }
+      clipboard.writeText(text);
+      this.$message.success(`已复制解析结果：${text}`);
     },
 
     // 自定义列筛选：面板点「筛选/重置」后回传（field 对应 colFilterActive 的 key）
