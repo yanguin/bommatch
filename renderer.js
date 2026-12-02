@@ -1728,6 +1728,11 @@ new Vue({
           this.filterForm.voltageValue = spec.volt.toString();
         }
 
+        // 7. 软端子标记（村田 GCJ 系列 = 车规软端子，自动点亮软端子开关，
+        //    筛选时经产品特点「软端子」过滤，只命中微容 S 尾软端子料）
+        //    双向同步：GCJ 开、非 GCJ 关——防止上次解析 GCJ 后开关残留，
+        //    把非抗震的标准端子型号（GCM/GRT）也按软端子筛（2026-11-17 皇上纠错）
+        this.filterForm.softTerminal = !!spec.softTermination;
         // 清空输入框
         this.filterForm.productName = '';
 
@@ -1739,6 +1744,7 @@ new Vue({
         if (spec.cap !== null && spec.cap !== undefined) identified.push('容量');
         if (spec.dev) identified.push('偏差');
         if (spec.volt !== null && spec.volt !== undefined) identified.push('电压');
+        if (spec.softTermination) identified.push('软端子');
 
         if (identified.length > 0) {
           this.$message.success(`解析成功，已填充: ${identified.join('、')}`);

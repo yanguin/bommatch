@@ -1030,9 +1030,10 @@ function parseMurataGrt(s) {
   return parseMurataCommon(s, 'GRT', 'T');
 }
 
-// 村田 Murata GCJ 系列高频低阻抗 MLCC 解析
+// 村田 Murata GCJ 系列 = 车规软端子 MLCC（村田官方定位，DigiKey 特性栏 Soft Termination；
+// 树脂端电极吸收板弯应力，2026-11-17 皇上钦定按软端子解析）
 // 格式：GCJ + 尺寸(2) + 厚度(1) + 温度特性(2) + 电压(2) + 容量码(3) + 偏差(1字母) + 规格(3) + 包装(1)
-// 示例：GCJ188C70J475KE02D → 尺寸0603(18), X7S(C7), 6.3V(0J), 4.7µF(475), ±10%(K)
+// 示例：GCJ188D70J106ME02D → 尺寸0603(18), X7T(D7), 6.3V(0J), 10µF(106), ±20%(M)
 function parseMurataGcj(s) {
   const m = s.match(/^GCJ(\d{2})([A-Z0-9])([A-Z0-9]{2})([A-Z0-9]{2})([\dR]{3})([A-Z])([A-Z0-9]{3})([A-Z])$/);
   if (!m) return null;
@@ -1069,6 +1070,7 @@ function parseMurataGcj(s) {
     size,
     temp: mediumMap[mediumCode] || '',
     volt: voltMap[voltCode] !== undefined ? voltMap[voltCode] : null,
+    softTermination: true,   // GCJ 系列 = 村田车规软端子（对应微容库尾缀 S，如 ...SKT）
     raw: s
   };
 }
