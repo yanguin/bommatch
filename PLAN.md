@@ -7,7 +7,7 @@
    ```bash
    node scripts/fetch_full.js
    ```
-   - **验收**：日志尾部打印 `总数 N, 共 N 条`；`N` 为官网当前总数（2026-09-29 时为 22500）。
+   - **验收**：日志尾部打印 `总数 N, 共 N 条`；`N` 为官网当前总数（2026-11-24 时为 22477）。
 2. 覆盖正式数据：
    ```bash
    node -e "require('fs').copyFileSync('scripts/viiyong_products_full.json','data/viiyong_products_full.json')"
@@ -27,7 +27,7 @@
 - Windows 安装包：`npm run build:win`（electron-builder，产物在 `dist/`）
 - 本机调试运行（不打包）：`npm run dev`
 - 通用打包：`npm run build`
-- **验收**：安装包出现在 `dist/`，本机可安装运行，能正确加载最新 `data/viiyong_products_full.json`（22500 条）。
+- **验收**：安装包出现在 `dist/`，本机可安装运行，能正确加载最新 `data/viiyong_products_full.json`（22477 条）。
 
 ## 三、代码修改流程
 1. 读 PROJECT.md + PLAN.md + STATUS.md，读相关模块、调用方、共享工具。

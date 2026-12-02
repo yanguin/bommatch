@@ -101,7 +101,7 @@ viiyong/
 │   └── 传出.txt         # 爬虫请求模板
 │
 ├── data/                # 数据文件
-│   ├── viiyong_products_full.json    # wr产品数据库（22510条）
+│   ├── viiyong_products_full.json    # wr产品数据库（22477条）
 │   ├── viiyong_products_full.xlsx    # wr产品数据Excel
 │   ├── qiangmao_products.json        # qm产品数据库
 │   ├── archive_*/      # 历史数据备份
