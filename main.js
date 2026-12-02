@@ -516,6 +516,14 @@ ipcMain.handle('export-excel', async (event, { outputPath, data, headers, letter
 
 // ========== 型号筛选 IPC 处理 ==========
 
+// 型号输入归一：COG（字母O）→ C0G（数字0）；NP0/NPO → C0G（同义介质，微容库 22477 条中型号名全用 C0G、
+// 0 条 NP0，只做 NPO→NP0 仍查不到，故统一归到 C0G。2026-12-02 皇上钦定）
+function normalizeModelInput(s) {
+  return typeof s === 'string'
+    ? s.replace(/COG/gi, 'C0G').replace(/NP0|NPO/gi, 'C0G')
+    : s;
+}
+
 // 清洗 features 字段的 HTML，提取纯文本并用顿号分隔
 function cleanFeatures(html) {
   if (!html) return '';
@@ -534,6 +542,10 @@ function cleanFeatures(html) {
 // 执行型号筛选
 ipcMain.handle('filter-products', async (event, { products, filterForm, productNameOnly }) => {
   try {
+    // 输入型号归一：COG（字母O）→ C0G（数字0），精准查询与正常筛选共用
+    if (filterForm && filterForm.productName) {
+      filterForm.productName = normalizeModelInput(filterForm.productName);
+    }
     const list = products.list || [];
 
     // 如果 productNameOnly 为 true，只根据 productName 进行筛选
@@ -785,11 +797,11 @@ ipcMain.handle('filter-products-multi', async (event, { products, names, series,
     if (!Array.isArray(names) || names.length === 0) {
       return { error: '请输入产品型号' };
     }
-    // 元素校验：剔除非字符串与超长项（单条 > 100 字符）
+    // 元素校验：剔除非字符串与超长项（单条 > 100 字符）；同时做 COG→C0G 输入归一（精准/模糊/规格匹配共用）
     const validNames = [];
     for (const n of names) {
       if (typeof n === 'string' && n.trim() && n.length <= 100) {
-        validNames.push(n.trim());
+        validNames.push(normalizeModelInput(n.trim()));
       }
     }
     if (validNames.length === 0) {

@@ -7,6 +7,11 @@ const cfMatch = src.match(/function cleanFeatures\(html\) \{[\s\S]*?\n\}/);
 if (!cfMatch) throw new Error('cleanFeatures 未找到');
 eval(cfMatch[0]);
 
+// 提取 normalizeModelInput（COG/NP0/NPO→C0G 输入归一，handler 内部调用）
+const nmMatch = src.match(/function normalizeModelInput\(s\) \{[\s\S]*?\n\}/);
+if (!nmMatch) throw new Error('normalizeModelInput 未找到');
+eval(nmMatch[0]);
+
 // mock ipcMain，捕获 handler
 const handlers = {};
 const ipcMain = { handle: (ch, fn) => { handlers[ch] = fn; } };
@@ -22,7 +27,8 @@ const products = {
     { productName: 'T106K1206X7T100N2P', features: '<span>软端子</span>', size: '1206/3216M', tempCharacteristics: 'X7T', capacity: '10pF', capacityDeviation: '±10%', voltage: '25', specs: [{ Title: 'S1', FileUrl: 'u1' }] },
     { productName: 'B106K0603X7R100N2P', features: '', size: '0603/1608M', tempCharacteristics: 'X7R', capacity: '10pF', capacityDeviation: '±10%', voltage: '50', specs: [] },
     { productName: 'V106K0805X5R100N2P', features: '', size: '0805/2012M', tempCharacteristics: 'X5R', capacity: '10pF', capacityDeviation: '±20%', voltage: '16', specs: [] },
-    { productName: 'A106K0402X7R100N2P', features: '', size: '0402/1005M', tempCharacteristics: 'X7R', capacity: '10pF', capacityDeviation: '±10%', voltage: '100', specs: [] }
+    { productName: 'A106K0402X7R100N2P', features: '', size: '0402/1005M', tempCharacteristics: 'X7R', capacity: '10pF', capacityDeviation: '±10%', voltage: '100', specs: [] },
+    { productName: 'T100F0402C0G250NBT', features: '', size: '0402/1005M', tempCharacteristics: 'C0G', capacity: '10pF', capacityDeviation: '±5%', voltage: '25', specs: [] }
   ]
 };
 
@@ -43,6 +49,25 @@ function check(name, cond) {
   // 2. 模糊匹配（includes 兜底）
   r = await fn(event, { products, names: ['V106'] });
   check('模糊命中', r.data.length === 1 && r.data[0].productName === 'V106K0805X5R100N2P');
+
+  // 2b. COG(字母O)/NP0/NPO → C0G 输入归一（2026-12-02 皇上钦定）：精准与模糊路径均生效
+  check('归一: COG→C0G', normalizeModelInput('xCOGy') === 'xC0Gy');
+  check('归一: 小写 cog→C0G', normalizeModelInput('xcog').toUpperCase() === 'XC0G');
+  check('归一: NPO(字母O)→C0G', normalizeModelInput('xNPOy') === 'xC0Gy');
+  check('归一: NP0(数字0)→C0G', normalizeModelInput('xNP0y') === 'xC0Gy');
+  check('归一: 小写 npo→C0G', normalizeModelInput('xnpo').toUpperCase() === 'XC0G');
+  check('归一: 已正确的 C0G 不变', normalizeModelInput('xC0Gy') === 'xC0Gy');
+  // 端到端：精准路径（仅本型号）
+  r = await fn(event, { products, names: ['T100F0402COG250NBT'], exactOnly: true });
+  check('归一后精准命中 COG 误输', r.data.length === 1 && r.data[0].productName === 'T100F0402C0G250NBT');
+  // 端到端：模糊路径
+  r = await fn(event, { products, names: ['T100F0402COG250NBT'] });
+  check('归一后模糊命中 COG 误输', r.data.length === 1 && r.data[0].productName === 'T100F0402C0G250NBT');
+  // 端到端：NPO/NP0 写法（库里无 NP0 型号，归一后命中 C0G 型号）
+  r = await fn(event, { products, names: ['T100F0402NPO250NBT'] });
+  check('归一后命中 NPO 误输', r.data.length === 1 && r.data[0].productName === 'T100F0402C0G250NBT');
+  r = await fn(event, { products, names: ['T100F0402NP0250NBT'] });
+  check('归一后命中 NP0 标准写法', r.data.length === 1 && r.data[0].productName === 'T100F0402C0G250NBT');
 
   // 3. 未匹配计数 + 占位行（未匹配输入在表格中可见）
   r = await fn(event, { products, names: ['T106K1206X7T100N2P', 'ZZZZZZ'] });
