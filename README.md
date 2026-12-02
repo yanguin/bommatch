@@ -348,6 +348,21 @@ node json_to_xlsx.js
 - 尺寸码：1=0201, 2=0402, 3=0603, 4=0805, 5=1206, 6=1210, 7=1808, 8=1812, 9=2220
 - 温度特性：C0G/NP0/X5R/X6S/X7R/X7S/X7T/X8R/X8L
 
+## 他牌命名规则官方底稿（2026-11-12 检索）
+
+> 各厂「Part Numbering / How to Order」官方出处。国巨/三星/KEMET/AVX 均按系列分 PDF，无单张总图，下列入口含完整编码章节；三环/火炬以官网规格书为准。
+
+| 品牌 | 官方底稿 | 说明 |
+|------|---------|------|
+| 国巨 Yageo | `yageogroup.com` 各系列 datasheet 内 **ORDERING INFORMATION**（如 [X7R 通用系列 V.27](https://yageogroup.com/component-documentation/download/datasheet/CC1206KKX7R7BB475?lang=en)） | 格式 `CC0402JRX7R9BB103`：尺寸/容差/包装/温度/电压/工艺/容量 |
+| 三星 Samsung | [product.samsungsem.com](https://product.samsungsem.com/mlcc/basic-search.do) MLCC 页内置**交互式 Part Numbering Guide** | `CL10A106MP8NNNC` 11 段逐位码表，页面直接展开 |
+| AVX (Kyocera AVX) | [官方跨参考指南 mlcxref.pdf](https://www.kyocera-avx.com/docs/techinfo/CrossReferenceGuides/mlcxref.pdf)（尾页含 AVX 编码全解）；2022-11 起新全球编码见 `search.kyocera-avx.com` | 旧格式 `08055C104KAT2A`：尺寸/电压/介质/容量/容差/失效率/端头/包装 |
+| KEMET | `search.kemet.com/component-edge/download/datasheet/*.pdf` 各系列 datasheet 内 **Ordering Information**（已并入 YAGEO Group） | 格式 `C1210C154KCRACTU`：C+尺寸+系列+容量+容差+电压+介质+失效率+端头+包装 C-Spec |
+| 村田 Murata | [官方 FAQ：how to read part numbers](https://www.murata.com/en-eu/support/faqs/capacitor/ceramiccapacitor/part/0001)（G\*\*/K\*\* 等系列逐个挂 Part Numbering PDF） | 系列码全量档案见 `matcher-core.js` `MURATA_SERIES`；命名图四张见 `data/murata_01~04.png`（命名规则弹窗「村田」页签） |
+| 三环 CCTC | [cctc.cc 官网 MLCC 页](https://www.cctc.cc/productSecMlcc_en.html?t=tab1)（每条规格可点下官方规格书 PDF） | 格式 `TCC0603X5R226M100CT`：系列+尺寸+介质+容量+容差+电压+厚度+包装+特殊标识 |
+| 风华 FH | [china-fenghua.com](https://www.china-fenghua.com) 官网产品页 datasheet 内「型号表示法 How To Order」 | 格式 `0805CG471J500NB`：尺寸+介质+容量+容差+电压+端头+系列+包装 |
+| 火炬 Torch | [torch.cn](https://www.torch.cn) 产品页（片式多层瓷介电容器，官方规格书） | 格式 `C0603B104J500NT`：C+尺寸+介质字母+容量+容差+电压+NT 后缀。⚠ 电商第三方解读互有矛盾，以官网规格书定谳 |
+
 ## 已知解析缺口
 
 以 `data/HSAE-常用MLCC型号-替代料匹配.xlsx`（965行）实测，以下型号**无法解析**，共 215 条：
