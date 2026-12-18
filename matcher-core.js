@@ -405,8 +405,13 @@ function parseOtherBrandMlcc(name) {
   // （2026-09-08 皇上样本实测：4 条 MAAS 全被误判，MCAS 不受影响）
   if (/^M[ACBS](AS|AR|JC|RL)/.test(s)) return parseTaiyo(s);
 
-  // 太阳诱电 通用系列：{电压码}MK + 尺寸3位，如 JMK212BC6226MG-T / LMK107B7225KA-TR
-  if (/^[AJLTEGUHQS]MK\d/.test(s)) return parseTaiyoGeneral(s);
+  // 太阳诱电 通用系列 + 车规 M 系（UMJ 等）：{电压码}M + K(通用) 或 J(车规软端子 M 系) + 尺寸3位
+  // 如 JMK212BC6226MG-T / LMK107B7225KA-TR / UMJ325KB7106KMHP（皇上 2026-12-18 车规样本）
+  if (/^[AJLTEGUHQS]M[KJ]\d/.test(s)) return parseTaiyoGeneral(s);
+
+  // 京瓷 AVX 车规 K 系列：K + 2位系别码(M/F/S/E/G等) + JIS尺寸2位，如 KAM31GR71E225KU / KAF21KR72A104KL
+  // （皇上 2026-12-18 样本；村田风格介质/电压码表，见 parseAvxAuto）
+  if (/^K[A-Z]{2}\d{2}/.test(s)) return parseAvxAuto(s);
 
   // 华新科 Walsin MT 系列（皇上 2026-11-09 钦定：MT 开头归华新科，
   // 实样本 MT15B102K500CT = X7R。必须排在信昌 PDC 之前，PDC 前缀列表已剔除 MT）
@@ -1327,13 +1332,19 @@ function parseTaiyo(s) {
 // 注意：系列映射只在「单型号解析」时生效，BOM 批量/多型号匹配会被 mlcc.js 清掉
 const TAIYO_SERIES_MAP = { 'MAAS': 'A', 'MCAS': 'T' };
 
-// 太阳诱电 通用系列（皇上 2026-09-08 提供规则与样本）
-// 格式：{电压码}MK + 尺寸3位 + [厚度码] + 温度码2位 + 容量3位 + 偏差码 + 后缀
+// 太阳诱电 通用系列 + 车规 M 系软端子（皇上 2026-09-08 提供通用规则与样本；2026-12-18 扩 MJ 车规）
+// 格式：{电压码}M[K|J] + 尺寸3位 + [厚度码] + 温度码2位 + 容量3位 + 偏差码 + 后缀
 //   JMK212BC6226MG-T → 6.3V / 0805 / X6S / 22µF / ±20%  [实样本]
 //   LMK107B7225KA-TR → 10V  / 0603 / X7R / 2.2µF / ±10% [实样本]
-// 电压码与车规系列同一张表；尺寸是 3 位 JIS 码；厚度码可缺省（LMK107 就没有）
+//   UMJ325KB7106KMHP → 50V  / 1210 / X7R / 10µF / ±10%  [实样本，皇上 2026-12-18 提供；
+//     DigiKey/官方 PDF 锚定：U=50V、325=1210、K=厚、B7=X7R、106=10µF、K=±10%、MHP=包装]
+//   UMJ325AB7225MMHP → 50V / 1210 / X7R / 2.2µF / ±20%（DigiKey 锚点，交叉验证 U=50V）
+//   TMK325B7106MN-TR → 25V / 1210 / X7R / 10µF / ±20%（DigiKey 锚点，T=25V 佐证首字母=电压）
+// M 系家族首字母=电压（HMJ 是 UMJ 同规格 100V 升级料，DigiKey「升级」关系佐证）；
+// MJ 后缀 = 车规软端子 M 系（AEC-Q200，Automotive Body & Chassis / Infotainment，官方 PDF）。
+// 电压码与通用系列同一张表；尺寸是 3 位 JIS 码；厚度码可缺省（LMK107 就没有）
 function parseTaiyoGeneral(s) {
-  const m = s.match(/^([AJLTEGUHQS])MK(\d{3})([A-Z]?)([BCD][567CGKJH])([\dR]{3})([ACDGJKMBFZ])([A-Z0-9-]*)$/);
+  const m = s.match(/^([AJLTEGUHQS])M[KJ](\d{3})([A-Z]?)([BCD][567CGKJH])([\dR]{3})([ACDGJKMBFZ])([A-Z0-9-]*)$/);
   if (!m) return null;
 
   const voltCode = m[1];
@@ -1365,13 +1376,64 @@ function parseTaiyoGeneral(s) {
     'D7': 'X7T', 'CG': 'C0G', 'CH': 'C0H', 'CJ': 'C0J', 'CK': 'C0K'
   };
 
+  // UMJ（车规软端子 M 系，车身/信息娱乐应用，官方 PDF）→ 微容 T 系，
+  // 与 MCAS→T（皇上 2026-09-08 确认）同范畴。⚠ 系列映射为推断，待皇上确认。
+  const series = /^UMJ/.test(s) ? 'T' : null;
+
   return {
-    series: null,
+    series,
     cap,
     dev: devLetterToNorm(devLetter),
     size: sizeMap3[sizeCode3] || '',
     temp: mediumMap[tempCode] || '',
     volt: voltMap[voltCode] || null,
+    raw: s
+  };
+}
+
+// 京瓷 AVX 车规 K 系列（皇上 2026-12-18 样本驱动）
+// 格式：K + 系别(2字母) + JIS尺寸(2位) + [厚度码] + 介质(2位) + 电压(2位) + 容量(3位) + 容差(1字母) + 包装(剩余)
+//   KAM31GR71E225KU → 1206 / X7R / 25V / 2.2µF / ±10%   [实样本，皇上 2026-12-18 提供]
+//   KAF21KR72A104KL → 0805 / X7R / 100V / 100nF / ±10%  [实样本]
+//   KAF21KR71H224JU → 0805 / X7R / 50V / 220nF / ±5%    [实样本（描述写 10%，型号码 J=±5%，以型号为准）]
+// DigiKey/官方页锚点：KAM15AR71H104JT=0603/0.1µF/±5%/50V/X7R、KAM15AR72A102JT=0603/1000pF/±5%/100V/X7R、
+//   KAM15AR71C105KT=0603/1µF/±10%/16V/X7R、KAM21BCG2A150JT=0805/15pF/±5%/100V/C0G、
+//   KAM15ACG2A221GT=0603/220pF/±2%/100V/C0G、KAM15AR81E681JT=0603/680pF/±5%/25V/X8R、
+//   KAM21AT70J226KU=0805/22µF/±10%/6.3V/X7T、KAF32LR71H106KUTR=1210/10µF/±10%/50V/X7R、
+//   KGM32ER71E105KUCT=1210/1µF/±10%/25V/X7R
+// 系别：KAM=标准车规 / KAF=FLEXITERM 软端子 / KAS=软端子 / KAE=ESD / KGM=全球通用料号（均为 AEC-Q200 车规）。
+// 尺寸后 1 位字母按厚度码处理（不参与解析）；介质/电压沿用村田风格码表（murataVoltMap）。
+function parseAvxAuto(s) {
+  const m = s.match(/^K[A-Z]{2}(\d{2})([A-Z]?)(R7|R8|T7|CG|L8|G8)([0-9A-Z]{2})([\dR]{3})([BCDFGJKM])([A-Z0-9]*)$/);
+  if (!m) return null;
+
+  const sizeCode = m[1];
+  const tempCode = m[3];
+  const voltCode = m[4];
+  const capCode = m[5];
+  const devLetter = m[6];
+
+  // 尺寸码（JIS 2位 → EIA inch 码；03/05/15/21/31/32 有 DigiKey 实锚，42/43/55 按同族规律补）
+  const sizeMap = {
+    '03': '0201', '05': '0402', '15': '0603', '21': '0805',
+    '31': '1206', '32': '1210', '42': '1808', '43': '1812', '55': '2220'
+  };
+
+  // 介质码（AVX 官方 KAM 系列声明：NP0(C0G)/X7R/X7T/X8R/X8L/X8G；R8=X8R 有 Mouser 锚点）
+  const mediumMap = {
+    'CG': 'C0G', 'R7': 'X7R', 'T7': 'X7T', 'R8': 'X8R', 'L8': 'X8L', 'G8': 'X8G'
+  };
+
+  const cap = eiaCodeToPf(capCode);
+  if (cap === null) return null;
+
+  return {
+    series: 'A', // 京瓷 AVX 车规 K 系列 → 微容 A 系。⚠ 映射为推断（KAM/KAF/KAS/KAE/KGM 均 AEC-Q200），待皇上确认
+    cap,
+    dev: devLetterToNorm(devLetter),
+    size: sizeMap[sizeCode] || '',
+    temp: mediumMap[tempCode] || '',
+    volt: murataVoltMap[voltCode] !== undefined ? murataVoltMap[voltCode] : null,
     raw: s
   };
 }
@@ -2235,8 +2297,8 @@ function detectBrand(name) {
 
   // 国巨 YAGEO
   if (/^(CC|AC)/.test(s)) return 'YAGEO(国巨)';
-  // 太阳诱电 TAIO YUDEN
-  if (/^M[ACBS](AS|AR|JC|RL)/.test(s) || /^[AJLTEGUHQS]MK\d/.test(s)) return 'TAIYO YUDEN(太阳诱电)';
+  // 太阳诱电 TAIO YUDEN（含车规 M 系 MJ 后缀：UMJ325KB7106KMHP）
+  if (/^M[ACBS](AS|AR|JC|RL)/.test(s) || /^[AJLTEGUHQS]M[KJ]\d/.test(s)) return 'TAIYO YUDEN(太阳诱电)';
   // 信昌 PDC（MT 除外：与华新科共用）
   if (/^(FK|FM|FS|FR|FE|FV|FJ|FP|MG|MA)/.test(s)) return 'PDC(信昌)';
   // 华新科 Walsin MT 系列（皇上 2026-11-09 钦定：MT 开头归华新科，实样本 MT15B102K500CT=X7R）
@@ -2258,6 +2320,8 @@ function detectBrand(name) {
   if (/^(GRM|GCM|GRT|GCJ|GJM|GCQ)/.test(s)) return 'MURATA(村田)';
   // AVX
   if (/^\d{4}[6ZY3D512][ACF][\dR]{3}[BCDFGJKM]/.test(s)) return 'AVX';
+  // 京瓷 AVX 车规 K 系列（KAM/KAF/KAS/KAE/KGM…，皇上 2026-12-18 样本）
+  if (/^K[A-Z]{2}\d{2}/.test(s)) return 'KYOCERA AVX(京瓷AVX)';
   // 风华 FH / 华新科 Walsin（4位数字+介质，共用格式 → 双名）
   if (/^\d{4}(B|CG|X|N|C|R|F|S)[\dR]{3}/.test(s)) return 'FH(风华) 或 Walsin(华新科)';
   // 微容（最后判断：单字母前缀宽泛）
