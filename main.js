@@ -516,11 +516,14 @@ ipcMain.handle('export-excel', async (event, { outputPath, data, headers, letter
 
 // ========== 型号筛选 IPC 处理 ==========
 
-// 型号输入归一：COG（字母O）→ C0G（数字0）；NP0/NPO → C0G（同义介质，微容库 22477 条中型号名全用 C0G、
-// 0 条 NP0，只做 NPO→NP0 仍查不到，故统一归到 C0G。2026-12-02 皇上钦定）
+// 型号输入归一：字母 O 一律转数字 0，再 NP0→C0G（2026-12-02 皇上钦定）。
+// 依据（真库 22477 条实测）：productName 与全部规格字段（size/tempCharacteristics/capacity/
+// capacityDeviation/voltage）字母 O 数为 0——带 O 的输入本来就永远匹配不上，转 0 纯增益零误伤；
+// features 字段虽有 O 但全是 HTML 残渣（rgba 色码），不参与匹配。NP0 单独归到 C0G：
+// NP0≡C0G 但库中型号名全写 C0G（0 条 NP0），不归则正确输入也查不到。
 function normalizeModelInput(s) {
   return typeof s === 'string'
-    ? s.replace(/COG/gi, 'C0G').replace(/NP0|NPO/gi, 'C0G')
+    ? s.replace(/O/gi, '0').replace(/NP0/gi, 'C0G')
     : s;
 }
 

@@ -1,9 +1,9 @@
-// 临时验证：COG(字母O)/NP0/NPO→C0G 归一后，单型号模糊 / 多型号精准+模糊 三条路径都能命中真实库
+// 临时验证：字母 O 一律转 0 + NP0/NPO→C0G 归一后，单型号模糊 / 多型号精准+模糊 三条路径都能命中真实库
 const fs = require('fs');
 
 function normalizeModelInput(s) {
   return typeof s === 'string'
-    ? s.replace(/COG/gi, 'C0G').replace(/NP0|NPO/gi, 'C0G')
+    ? s.replace(/O/gi, '0').replace(/NP0/gi, 'C0G')
     : s;
 }
 
@@ -51,6 +51,13 @@ check('NPO 误输归一后等于真实型号', normalizeModelInput(typoNpo) === 
 check('NP0 标准写法归一后等于真实型号', normalizeModelInput(typoNp0) === real);
 const npoHit = list.some(p => p.productName && p.productName.toLowerCase().includes(normalizeModelInput(typoNpo).toLowerCase()));
 check('NPO 误输归一后模糊命中', npoHit);
+// 遇 O 必转 0（2026-12-02 午后扩权）：O 不止出现在 COG/NPO 里
+const typoMidO = real.replace('100', '1O0');
+check('型号中部 O 归一后等于真实型号', normalizeModelInput(typoMidO) === real);
+const midOHit = indexMap.get(normalizeModelInput(typoMidO).toUpperCase()) === anchor;
+check('型号中部 O 归一后精准命中', midOHit);
+check('全小写 o 也转 0', normalizeModelInput('cog') === 'c0g');
+check('多个 O 全转', normalizeModelInput('O1O2O') === '01020');
 
 console.log(`\n${pass}/${total} PASS`);
 process.exit(pass === total ? 0 : 1);

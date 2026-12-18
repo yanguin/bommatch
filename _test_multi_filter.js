@@ -7,7 +7,7 @@ const cfMatch = src.match(/function cleanFeatures\(html\) \{[\s\S]*?\n\}/);
 if (!cfMatch) throw new Error('cleanFeatures 未找到');
 eval(cfMatch[0]);
 
-// 提取 normalizeModelInput（COG/NP0/NPO→C0G 输入归一，handler 内部调用）
+// 提取 normalizeModelInput（字母 O→0 + NP0/NPO→C0G 输入归一，handler 内部调用）
 const nmMatch = src.match(/function normalizeModelInput\(s\) \{[\s\S]*?\n\}/);
 if (!nmMatch) throw new Error('normalizeModelInput 未找到');
 eval(nmMatch[0]);
@@ -50,12 +50,13 @@ function check(name, cond) {
   r = await fn(event, { products, names: ['V106'] });
   check('模糊命中', r.data.length === 1 && r.data[0].productName === 'V106K0805X5R100N2P');
 
-  // 2b. COG(字母O)/NP0/NPO → C0G 输入归一（2026-12-02 皇上钦定）：精准与模糊路径均生效
+  // 2b. 字母 O 一律转 0 + NP0/NPO→C0G 输入归一（2026-12-02 皇上钦定）：精准与模糊路径均生效
   check('归一: COG→C0G', normalizeModelInput('xCOGy') === 'xC0Gy');
   check('归一: 小写 cog→C0G', normalizeModelInput('xcog').toUpperCase() === 'XC0G');
   check('归一: NPO(字母O)→C0G', normalizeModelInput('xNPOy') === 'xC0Gy');
   check('归一: NP0(数字0)→C0G', normalizeModelInput('xNP0y') === 'xC0Gy');
   check('归一: 小写 npo→C0G', normalizeModelInput('xnpo').toUpperCase() === 'XC0G');
+  check('归一: 任意位置 O→0', normalizeModelInput('x1O2o3') === 'x10203');
   check('归一: 已正确的 C0G 不变', normalizeModelInput('xC0Gy') === 'xC0Gy');
   // 端到端：精准路径（仅本型号）
   r = await fn(event, { products, names: ['T100F0402COG250NBT'], exactOnly: true });
