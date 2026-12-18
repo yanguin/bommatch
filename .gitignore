@@ -31,3 +31,7 @@ updates/
 
 # 本地诊断临时目录
 .tmp_diag/
+# huiyi 对比分析：第三方源码缓存不入库（对比报告除外）
+huiyi-analysis/src__*
+huiyi-analysis/tests__*
+huiyi-analysis/.github__*
