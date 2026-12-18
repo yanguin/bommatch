@@ -5,7 +5,7 @@
 ## 一、项目目标
 BOM 型号匹配桌面工具（Electron + Vue2 + Element UI，Node 侧 `matcher-core.js` 做解析匹配）。
 把「别家型号 / 物料描述」翻译成规格，再换算成可替代的国产料号：
-- **微容 viiyong MLCC**：输入他牌型号 / 物料描述 → 微容料号（`data/viiyong_products_full.json`，当前 22477 条）。
+- **微容 viiyong MLCC**：输入他牌型号 / 物料描述 → 微容料号（`data/viiyong_products_full.json`，当前 22471 条）。
 - **大毅 TA-I 电阻**：输入国巨/KOA/ROHM/VISHAY/PROSEMI → 大毅型号（`matcher-resistor.js`）。
 
 数据维护流程：`scripts/fetch_full.js` 拉取官网 → 覆盖 `data/viiyong_products_full.json` → 技能 `build_data.js` 重建精简库。
@@ -14,7 +14,7 @@ BOM 型号匹配桌面工具（Electron + Vue2 + Element UI，Node 侧 `matcher-
 - BOM 批量匹配须支持多个 sheet，每个 sheet 独立处理；导出 Excel 须含原 BOM 全部 sheet（各为一个 tab）。
 - 导出 Excel **不含**规格书列；UI 里的规格书链接域名必须为 `https://www.viiyong.com`。
 - 容量码含 `R` 必须正确（如 `5R6`=5.6pF）；尺寸过滤用精确英制码（按 `/` 拆、只比第一段）。
-- 微容匹配输出**绝不猜测/拼接料号**：所有输出料号必须真实存在于产品库（22477 条数据中），库里找不到就报「未匹配/无对应」。
+- 微容匹配输出**绝不猜测/拼接料号**：所有输出料号必须真实存在于产品库（22471 条数据中），库里找不到就报「未匹配/无对应」。
 - 大毅电阻无产品库，允许按命名标准外推，但输出必须附「包装码除 EBR/RMH=E 外默认 T；系列映射与包装码为规则外推，出货前人工核对」提醒。
 - 温度特性 NP0 归一为 C0G；X8R 在筛选时留空（微容无该选项）。
 - 窗口最小宽 550px；右面板最小 200px；左面板 320px。
@@ -27,7 +27,7 @@ BOM 型号匹配桌面工具（Electron + Vue2 + Element UI，Node 侧 `matcher-
    - `node scripts/_test_dayi.js`（大毅电阻，基线 207 PASS / 0 FAIL，含回环自检）
    - `node scripts/_test_multi_filter.js`（多型号筛选）
    - 若在技能目录，`node scripts/_test_dayi.js` 同理。
-3. **数据一致**：改了数据后数量/抽样正确（如 `22477`，无重复料号）。
+3. **数据一致**：改了数据后数量/抽样正确（如 `22471`，无重复料号）。
 4. **行为对齐意图**：业务逻辑变了但测试不会失败 → 该测试是错的，必须先修测试再谈通过。
 
 ## 四、修改前必须遵守的规则（本会话永久生效）

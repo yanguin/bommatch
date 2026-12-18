@@ -1077,6 +1077,66 @@ ipcMain.handle('save-spec-file', async (event, defaultName) => {
   return result.canceled ? null : result.filePath;
 });
 
+// ========== 官网 2026-12-18 改版：规格书换签名 ==========
+// 产品库 specs.FileUrl 存详情页相对路径 /product/<ID>（OSS 私有桶签名 URL 几小时即过期，
+// 无法入库）。详情页每次请求由服务端生成新的当日签名 PDF 链接，本函数抓详情页 HTML
+// 抽出签名链接。非详情页 URL 原样返回。
+
+// 用 Electron net 抓取页面 HTML（跟随 Chromium 网络栈/系统代理）
+function fetchHtml(url) {
+  return new Promise((resolve, reject) => {
+    const request = net.request(url);
+    const timer = setTimeout(() => {
+      request.abort();
+      reject(new Error('请求超时'));
+    }, 30000);
+    const chunks = [];
+    request.on('response', (response) => {
+      if (response.statusCode !== 200) {
+        clearTimeout(timer);
+        response.resume();
+        reject(new Error('HTTP ' + response.statusCode));
+        return;
+      }
+      response.on('data', (c) => chunks.push(c));
+      response.on('end', () => {
+        clearTimeout(timer);
+        resolve(Buffer.concat(chunks).toString('utf8'));
+      });
+    });
+    request.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    request.end();
+  });
+}
+
+// 详情页相对路径（如 /product/PR-15197）→ 当日签名的规格书 PDF 完整链接
+// 解析失败时返回 null（调用方决定兜底行为）
+async function resolveSpecPdfUrl(url) {
+  if (!url) return url;
+  // 兼容相对路径与 specFullUrl 补全后的完整 URL 两种形态
+  const isDetail = url.startsWith('/product/') || /^https?:\/\/[^/]+\/product\//.test(url);
+  if (!isDetail) return url;
+  const pathPart = url.startsWith('/') ? url : new URL(url).pathname;
+  try {
+    const html = await fetchHtml('https://www.viiyong.com' + pathPart);
+    // 官网详情页规格书统一挂在 /uploads/product-assets/datasheet/ 下，签名参数跟在 .pdf 后
+    const m = html.match(/https?:\/\/[^"'\s\\]+\/datasheet\/[^"'\s\\]+\.pdf(\?[^"'\s\\]*)?/i);
+    if (!m) return null;
+    // HTML 属性里的 & 可能写成 &amp;，还原
+    return m[0].replace(/&amp;/g, '&');
+  } catch (e) {
+    console.error('resolveSpecPdfUrl 失败:', e.message);
+    return null;
+  }
+}
+
+ipcMain.handle('resolve-spec-url', async (event, url) => {
+  return resolveSpecPdfUrl(url);
+});
+
 // 用 Electron net 下载单个文件到 dest（跟随 Chromium 网络栈/系统代理）
 function downloadFile(url, dest) {
   return new Promise((resolve, reject) => {
@@ -1128,7 +1188,10 @@ ipcMain.handle('download-specs', async (event, { dir, tasks, writeList, dupProdu
       event.sender.send('spec-dl-progress', { done: i, total: tasks.length, name: t.saveName });
       const dest = path.join(dir, t.saveName);
       try {
-        await downloadFile(t.url, dest);
+        // 官网改版后库存的是详情页路径，下载前先换成当日签名 PDF 链接
+        const realUrl = await resolveSpecPdfUrl(t.url);
+        if (!realUrl) throw new Error('无法获取规格书签名链接（详情页解析失败）');
+        await downloadFile(realUrl, dest);
         results.push({ productName: t.productName, origName: t.origName, saveName: t.saveName, ok: true });
       } catch (err) {
         // 失败时删掉可能残留的半截文件

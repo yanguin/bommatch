@@ -1148,12 +1148,22 @@ new Vue({
     },
 
     // 打开规格书链接
-    openSpecUrl(url) {
+    // 官网改版后库存的是详情页相对路径（/product/<ID>），先经主进程换当日签名
+    // PDF 链接直开；换签名失败时兜底打开详情页（页面上仍可手动下载）
+    async openSpecUrl(url) {
       if (!url) {
         this.$message.warning('该产品暂无规格书');
         return;
       }
-      shell.openExternal(this.specFullUrl(url));
+      const full = this.specFullUrl(url);
+      let realUrl = full;
+      if (url.startsWith('/product/')) {
+        try {
+          const resolved = await ipcRenderer.invoke('resolve-spec-url', url);
+          if (resolved) realUrl = resolved;
+        } catch (e) { /* 换签名失败，兜底开详情页 */ }
+      }
+      shell.openExternal(realUrl);
     },
 
     // 补全规格书 URL（FileUrl 是相对路径）
@@ -1193,10 +1203,14 @@ new Vue({
           const n = (usedNames.get(base) || 0) + 1;
           usedNames.set(base, n);
           if (n > 1) base = `${base}_${n}`;
-          // 原文件名：取 URL 最后一段；取不到时用 Title 兜底
+          // 原文件名：详情页路径没有原 PDF 名（官网改版后库存 /product/<ID>），用型号名；其余取 URL 最后一段
           let origName = '';
-          try { origName = decodeURIComponent(spec.FileUrl.split('/').pop()) || ''; } catch (e) { /* 保留原样 */ }
-          if (!origName) origName = spec.Title || spec.FileUrl;
+          if (spec.FileUrl && spec.FileUrl.startsWith('/product/')) {
+            origName = row.productName + '.pdf';
+          } else {
+            try { origName = decodeURIComponent(spec.FileUrl.split('/').pop()) || ''; } catch (e) { /* 保留原样 */ }
+            if (!origName) origName = spec.Title || spec.FileUrl;
+          }
           tasks.push({ url, productName: row.productName, origName, saveName: base + '.pdf' });
         }
       }
