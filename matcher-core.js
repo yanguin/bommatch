@@ -710,10 +710,12 @@ function parseKemet(s) {
 // 格式：TCC + 英制尺寸(4) + 温度特性(3) + 容量码(3) + 容差(1) + 电压码(3) + 厚度(1) + 包装(1) + 类别(0~1)
 // 示例：TCC0402X7R223K500ATM → 0402 / X7R / 22nF / ±10% / 50V / 0.50mm / 编带 / 汽车级
 //       TCC0603X5R105M160AT   → 0603 / X5R / 1µF  / ±20% / 16V / 编带 / 普通商用级
-// 电压码走 EIA 三位码（500=50V / 250=25V / 160=16V / 100=10V / 101=100V / 201=200V / 501=500V）
+// 电压码走 EIA 三位码（500=50V / 250=25V / 160=16V / 100=10V / 101=100V / 201=200V / 501=500V），
+//   带 R 表示小数点（6R3=6.3V / 2R5=2.5V / 4V0=4.0V，皇上 2026-12-10 实样本 TCC0201X6S224K6R3ZTM / TCC0402X7S225K6R3ATM），
+//   eiaCodeToVolt 本就支持，此处仅正则字符类放宽 \d → [\dR]
 // 厚度码走 THICKNESS_CODES（A=0.50mm / H=1.60mm / Z=0.30mm …）
 function parseSanhuan(s) {
-  const m = s.match(/^TCC(\d{4})(C0G|COG|NPO|X7R|X7S|X7T|X6S|X5R|X8R|Y5V|Z5U)([\dR]{3})([ABCDFGJKMZ])(\d{3})([A-Z])([TB])(M?)$/);
+  const m = s.match(/^TCC(\d{4})(C0G|COG|NPO|X7R|X7S|X7T|X6S|X5R|X8R|Y5V|Z5U)([\dR]{3})([ABCDFGJKMZ])([\dR]{3})([A-Z])([TB])(M?)$/);
   if (!m) return null;
 
   const sizeCode = m[1];
