@@ -7,6 +7,21 @@ const licenseChecker = require('./license-checker');
 // 更新/通知所需的 Windows 应用标识（与 package.json 的 appId 保持一致）
 app.setAppUserModelId('com.viiyong.bom-matcher');
 
+// 单实例锁：已有实例在跑时，后续启动的 exe 直接退出，并把已有窗口带到前台
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    // 有人再次双击 exe：聚焦已有主窗口
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
+
 let mainWindow;
 
 function createWindow() {
