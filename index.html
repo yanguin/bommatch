@@ -1084,6 +1084,7 @@
           <p>自动匹配 MLCC 型号，支持精确匹配与容差匹配</p>
         </div>
         <div style="display: flex; align-items: center; gap: 12px;">
+          <el-button size="small" icon="el-icon-download" :loading="updateChecking" @click="checkForUpdate">检查更新</el-button>
           <el-button size="small" icon="el-icon-refresh" @click="openDataDlg">产品库</el-button>
           <el-select v-model="currentBrand" size="small" style="width: 110px;" @change="switchBrand">
             <el-option label="微容" value="weirong"></el-option>

@@ -471,6 +471,9 @@ new Vue({
       // 热更新下载进度（null 表示未下载；percent 0-100）
       updateProgress: null,
 
+      // 手动检查更新进行中（按钮 loading 防连点）
+      updateChecking: false,
+
       // 当前模式：bom 或 filter
       activeMode: 'bom',
 
@@ -963,6 +966,23 @@ new Vue({
         return false;
       } finally {
         this.loading = false;
+      }
+    },
+
+    // ===== 检查更新（手动入口；结果由主进程 update-check-result 推送提示） =====
+    async checkForUpdate() {
+      if (this.updateChecking) return;
+      this.updateChecking = true;
+      try {
+        const r = await ipcRenderer.invoke('manual-check-update');
+        // ok=false：入口不可用（开发/未打包版本），直接提示；ok=true 时结果等事件推送
+        if (r && r.ok === false && r.message) {
+          this.$message.warning(r.message);
+        }
+      } catch (e) {
+        this.$message.error('检查更新失败：' + (e && e.message || e));
+      } finally {
+        this.updateChecking = false;
       }
     },
 
@@ -2492,6 +2512,13 @@ new Vue({
       if (p && p.percent >= 100) {
         setTimeout(() => { this.updateProgress = null; }, 1500);
       }
+    });
+
+    // 手动检查更新结果：主进程推送（仅手动检查时推送，启动自动检查保持静默）
+    ipcRenderer.on('update-check-result', (e, r) => {
+      if (!r || !r.message) return;
+      if (r.ok) this.$message.success(r.message);
+      else this.$message.error(r.message);
     });
 
     // 初始化窗口置顶状态

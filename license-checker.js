@@ -19,12 +19,46 @@ let onExpiredCallback = null;
 let currentDuration = DEFAULT_DURATION; // 当前使用时长限制（秒）
 
 /**
- * 校验版本号格式（至少匹配 x.y 或 x.y.z）
+ * 解析版本号为结构化对象（对齐 huiyi ReleaseCheck.ParseVersion 的清洗规则）：
+ * - 去 v/V 前缀
+ * - 截断 `+build` 构建段
+ * - 分离 `-pre` 预发布段（按 `.` 拆为 identifier 数组，纯数字段转 number）
+ * - 主版本允许 x.y 或 x.y.z（缺段补 0），拒绝 4 段及以上/非数字段
+ * @param {string} version - 版本号字符串
+ * @returns {{major: number, minor: number, patch: number, pre: Array<number|string>|null}|null} 无效返回 null
+ */
+function parseSemver(version) {
+  if (!version) return null;
+  let s = String(version).trim();
+  if (s.startsWith('v') || s.startsWith('V')) s = s.slice(1);
+  const plusIdx = s.indexOf('+');
+  if (plusIdx >= 0) s = s.slice(0, plusIdx); // 构建段不参与比较（semver 规范）
+  const dashIdx = s.indexOf('-');
+  let pre = null;
+  if (dashIdx >= 0) {
+    const preStr = s.slice(dashIdx + 1);
+    if (!preStr) return null; // '1.4.7-' 空预发布段视为无效
+    pre = preStr.split('.').map(x => /^\d+$/.test(x) ? parseInt(x, 10) : x);
+    s = s.slice(0, dashIdx);
+  }
+  const parts = s.split('.');
+  if (parts.length < 1 || parts.length > 3) return null;
+  const nums = [];
+  for (const p of parts) {
+    if (!/^\d+$/.test(p)) return null;
+    nums.push(parseInt(p, 10));
+  }
+  while (nums.length < 3) nums.push(0);
+  return { major: nums[0], minor: nums[1], patch: nums[2], pre };
+}
+
+/**
+ * 校验版本号格式（结构化解析：x.y / x.y.z / 带预发布段均有效）
  * @param {string} version - 版本号字符串
  * @returns {boolean}
  */
 function isValidVersion(version) {
-  return /^\d+\.\d+(\.\d+)?/.test((version || '').trim());
+  return parseSemver(version) !== null;
 }
 
 /**
@@ -83,18 +117,39 @@ function readLocalVersion() {
 }
 
 /**
- * 比较两个语义化版本号（如 1.2.1）
+ * 比较两个语义化版本号（支持预发布段，semver 规范语义）：
+ * - 主版本（major.minor.patch）逐段数值比较
+ * - 相等时：正式版 > 预发布版（1.4.8-alpha.3 < 1.4.8）
+ * - 两个预发布段逐 identifier 比较：数字段按数值、字母段按字典序、数字段 < 字母段、短段在前
+ * - 一方解析失败：失败方视为更旧（保守，防绕过闸门）
+ * @param {string} v1 - 版本号 A
+ * @param {string} v2 - 版本号 B
  * @returns {number} 1 if v1 > v2, -1 if v1 < v2, 0 if equal
  */
 function compareVersions(v1, v2) {
-  const parts1 = (v1 || '').split('.').map(n => parseInt(n, 10) || 0);
-  const parts2 = (v2 || '').split('.').map(n => parseInt(n, 10) || 0);
-  const maxLen = Math.max(parts1.length, parts2.length);
-  for (let i = 0; i < maxLen; i++) {
-    const a = parts1[i] || 0;
-    const b = parts2[i] || 0;
-    if (a > b) return 1;
-    if (a < b) return -1;
+  const a = parseSemver(v1);
+  const b = parseSemver(v2);
+  if (!a && !b) return 0;
+  if (!a) return -1;
+  if (!b) return 1;
+  for (const k of ['major', 'minor', 'patch']) {
+    if (a[k] !== b[k]) return a[k] < b[k] ? -1 : 1;
+  }
+  // 主版本相等：无预发布段的更大
+  if (a.pre === null && b.pre === null) return 0;
+  if (a.pre === null) return 1;
+  if (b.pre === null) return -1;
+  for (let i = 0; i < Math.max(a.pre.length, b.pre.length); i++) {
+    const x = a.pre[i];
+    const y = b.pre[i];
+    if (x === undefined) return -1; // 短段在前（1.4.8-alpha < 1.4.8-alpha.1）
+    if (y === undefined) return 1;
+    const xn = typeof x === 'number';
+    const yn = typeof y === 'number';
+    if (xn && yn) { if (x !== y) return x < y ? -1 : 1; }
+    else if (xn) return -1; // 数字段 < 字母段（semver 规范）
+    else if (yn) return 1;
+    else if (x !== y) return x < y ? -1 : 1;
   }
   return 0;
 }
@@ -317,5 +372,8 @@ module.exports = {
   startUsageTimer,
   stopUsageTimer,
   getRemainingTimeFormatted,
+  compareVersions,
+  parseSemver,
+  isValidVersion,
   DEFAULT_DURATION
 };

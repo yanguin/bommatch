@@ -53,6 +53,18 @@ function createWindow() {
   });
 }
 
+// ========== 更新检查（启动首查 + 6 小时轮询 + 手动检查，对齐 huiyi 更新机制） ==========
+const UPDATE_POLL_INTERVAL_MS = 6 * 60 * 60 * 1000; // 每 6 小时轮询一次（huiyi App.xaml.cs StartUpdateChecks 同款节奏）
+let updatePollTimer = null;
+let notifiedVersion = null; // 本会话已弹窗提醒过的版本：每版本只提醒一次（huiyi toldAbout 同语义，「下次提醒」=下次启动）
+let manualCheckPending = false; // 手动检查期间：结果经 update-check-result 推给渲染层，不再弹系统对话框
+
+function sendUpdateCheckResult(ok, message) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('update-check-result', { ok, message });
+  }
+}
+
 // 热更新：启动后后台检查新版本，下载完成后弹窗询问重启安装
 function setupAutoUpdater() {
   // 开发模式或未打包时不检查（避免每次调试都触发）
@@ -61,6 +73,7 @@ function setupAutoUpdater() {
   const { autoUpdater } = require('electron-updater');
   autoUpdater.autoDownload = true; // 发现新版本自动后台下载
   autoUpdater.forceRunAfter = true; // 安装完成后自动重新启动应用
+  autoUpdater.autoInstallOnAppQuit = true; // 用户点「稍后」后，退出时静默安装已下载的新版（huiyi Updates.ApplyOnExit 对齐）
 
   // 下载进度推送到渲染进程显示进度条
   autoUpdater.on('download-progress', (p) => {
@@ -79,6 +92,12 @@ function setupAutoUpdater() {
   const maxRetry = 3;
   autoUpdater.on('error', (e) => {
     const msg = e && e.message || String(e);
+    // 手动检查期间的失败：反馈给渲染层提示，不走系统弹窗（无下载可重试）
+    if (manualCheckPending) {
+      manualCheckPending = false;
+      sendUpdateCheckResult(false, '检查更新失败：' + msg);
+      return;
+    }
     const isDownloadError = /timeout|timed ?out|ERR_|download|network|socket|abort/i.test(msg);
     if (isDownloadError && retryCount < maxRetry) {
       retryCount++;
@@ -105,24 +124,29 @@ function setupAutoUpdater() {
     });
   });
 
-  // [诊断-临时] 暴露更新检查各阶段结果，用于定位热更新问题；定位后移除
+  // 发现新版本：自动后台下载（下载完成后再弹窗询问重启）；手动检查时在界面内提示
   autoUpdater.on('update-available', (info) => {
-    dialog.showMessageBoxSync({
-      type: 'info',
-      title: '诊断',
-      message: '发现新版本 v' + info.version + '，开始后台下载',
-      buttons: ['确定'],
-      noLink: true
-    });
+    console.log('[updater] 发现新版本 v' + info.version + '，开始后台下载');
+    if (manualCheckPending) {
+      manualCheckPending = false;
+      sendUpdateCheckResult(true, '发现新版本 v' + info.version + '，正在后台下载…');
+    }
   });
   autoUpdater.on('update-not-available', () => {
-    // 已是最新版本：静默，不打扰用户
+    // 已是最新版本：静默，不打扰用户；手动检查时在界面内提示
     console.log('[updater] 已是最新版本，无需更新');
+    if (manualCheckPending) {
+      manualCheckPending = false;
+      sendUpdateCheckResult(true, '已是最新版本');
+    }
   });
 
   // 下载完成：隐藏进度条，弹窗询问是否立即重启安装
   autoUpdater.on('update-downloaded', (info) => {
     retryCount = 0;
+    // 每个版本只弹窗提醒一次：6 小时轮询下同一版本反复触发时不再打扰（对齐 huiyi toldAbout）
+    if (notifiedVersion === info.version) return;
+    notifiedVersion = info.version;
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('update-progress', null);
     }
@@ -142,16 +166,14 @@ function setupAutoUpdater() {
     }
   });
 
-  // [诊断-临时] 检查失败也弹窗显示原因；定位后还原为静默
-  autoUpdater.checkForUpdates().catch((e) => {
-    dialog.showMessageBoxSync({
-      type: 'error',
-      title: '诊断-检查失败',
-      message: e && e.message || String(e),
-      buttons: ['确定'],
-      noLink: true
-    });
+  // 启动首查（失败静默，仅日志）；此后每 6 小时轮询（对齐 huiyi 6h DispatcherTimer）
+  const checkNow = () => autoUpdater.checkForUpdates().catch((e) => {
+    console.error('[updater] 检查更新失败:', e && e.message || String(e));
   });
+  checkNow();
+  // 防叠加：activate 重新走 startApp 时先清旧定时器再建新的
+  if (updatePollTimer) clearInterval(updatePollTimer);
+  updatePollTimer = setInterval(checkNow, UPDATE_POLL_INTERVAL_MS);
 }
 
 // ========== 版本过期强制更新（闸门拦截后的无窗口热更新） ==========
@@ -386,6 +408,24 @@ function loadJsonData(relativePath, notFoundMsg) {
 // 返回应用当前版本号（读取 package.json 的 version，发布新版本后自动跟随）
 ipcMain.handle('get-app-version', async () => {
   return app.getVersion();
+});
+
+// 手动检查更新（应用内入口）：开发/未打包版本不支持自动更新
+// 结果经 'update-check-result' 事件推送给渲染层提示；本 handler 返回值仅用于区分「入口不可用」
+ipcMain.handle('manual-check-update', async () => {
+  if (!app.isPackaged || process.argv.includes('--dev')) {
+    return { ok: false, message: '当前为开发/未打包版本，不支持自动更新' };
+  }
+  const { autoUpdater } = require('electron-updater');
+  manualCheckPending = true;
+  try {
+    await autoUpdater.checkForUpdates();
+    // 正常路径：update-available / update-not-available / error 事件里清 manualCheckPending 并推送结果
+    return { ok: true, message: '' };
+  } catch (e) {
+    manualCheckPending = false;
+    return { ok: false, message: '检查更新失败：' + (e && e.message || String(e)) };
+  }
 });
 
 // 加载viiyong产品数据
