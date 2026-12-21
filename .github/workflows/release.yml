@@ -37,6 +37,15 @@ jobs:
       - name: 安装依赖
         run: npm ci
 
+      # 把手写 notes 落进打包资源：electron-builder 默认读 build/release-notes.md 注入 latest.yml
+      # （T2.1 已实测：latest.yml 携带 releaseNotes 且内容逐字一致；缺文件时降级无 notes，不报错）
+      - name: 注入 release notes 到打包资源
+        shell: bash
+        run: |
+          if [ -f "release-notes/${GITHUB_REF_NAME}.md" ]; then
+            cp "release-notes/${GITHUB_REF_NAME}.md" build/release-notes.md
+          fi
+
       # 只打包不发布：dist/ 里会生成 exe + blockmap + latest.yml（electron-updater 必需）
       - name: 打包 Windows 安装包
         run: npx electron-builder --win --publish never

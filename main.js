@@ -150,11 +150,13 @@ function setupAutoUpdater() {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('update-progress', null);
     }
+    // notes 展示（D1 钦定原生弹窗多行）：releaseNotes 来自 latest.yml（CI 从 release-notes/<tag>.md 注入），无则降级默认文案
+    const notesText = licenseChecker.formatReleaseNotes(info.releaseNotes);
     const win = BrowserWindow.getAllWindows()[0];
     const options = {
       type: 'question',
       title: '发现新版本',
-      message: `新版本 v${info.version} 已下载完成，重启后生效。\n是否立即重启安装？`,
+      message: `新版本 v${info.version} 已下载完成，重启后生效。${notesText ? '\n\n更新内容：\n' + notesText : ''}\n\n是否立即重启安装？`,
       buttons: ['立即重启', '稍后'],
       defaultId: 0,
       cancelId: 1,

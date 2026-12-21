@@ -367,6 +367,30 @@ function getRemainingTimeFormatted() {
   return `${h}:${m}:${s}`;
 }
 
+/**
+ * 格式化 release notes 为弹窗多行文本（对齐方案 T2.3，D1 钦定原生弹窗多行）：
+ * - markdown 列表行（"- " / "* "）转 "• " 圆点；其余非空行原样保留
+ * - 跳过空行 / 标题行（#）/ 分隔线（---）
+ * - 最多 5 条，每条超 60 字截断加 …
+ * @param {string} raw - info.releaseNotes 原文（latest.yml 或 release body，markdown）
+ * @returns {string} 适合拼进 dialog.message 的多行文本；无有效内容返回 ''
+ */
+function formatReleaseNotes(raw) {
+  const MAX_LINES = 5;
+  const MAX_CHARS = 60;
+  const lines = String(raw || '')
+    .split(/\r?\n/)
+    .map(s => s.trim())
+    .filter(s => s && !/^#{1,6}\s/.test(s) && s !== '---');
+  const out = [];
+  for (const line of lines) {
+    const text = /^[-*]\s+/.test(line) ? '• ' + line.replace(/^[-*]\s+/, '') : line;
+    out.push(text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) + '…' : text);
+    if (out.length >= MAX_LINES) break;
+  }
+  return out.join('\n');
+}
+
 module.exports = {
   checkLicense,
   startUsageTimer,
@@ -375,5 +399,6 @@ module.exports = {
   compareVersions,
   parseSemver,
   isValidVersion,
+  formatReleaseNotes,
   DEFAULT_DURATION
 };

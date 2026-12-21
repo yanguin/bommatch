@@ -1,6 +1,6 @@
 // _test_version_cmp.js — license-checker 版本解析与比较回归测试
 // 对齐 huiyi ReleaseCheck.ParseVersion / IsNewer 语义（v 前缀、预发布段、严格比较、失败不误判）
-const { compareVersions, parseSemver, isValidVersion } = require('./license-checker');
+const { compareVersions, parseSemver, isValidVersion, formatReleaseNotes } = require('./license-checker');
 
 let pass = 0, fail = 0;
 function check(desc, actual, expect) {
@@ -68,6 +68,19 @@ const validCases = [
 for (const [v, expect] of validCases) {
   check(`isValidVersion('${v}')`, isValidVersion(v), expect);
 }
+
+// ===== formatReleaseNotes（T2.3：弹窗多行 notes，D1 原生弹窗） =====
+check('formatReleaseNotes 空输入为空串', formatReleaseNotes(''), '');
+check('formatReleaseNotes null 为空串', formatReleaseNotes(null), '');
+check('formatReleaseNotes markdown 列表转圆点', formatReleaseNotes('- 修复筛选\n- 新增查询'), '• 修复筛选\n• 新增查询');
+check('formatReleaseNotes * 列表转圆点', formatReleaseNotes('* 支持大毅换算'), '• 支持大毅换算');
+check('formatReleaseNotes 跳过标题与分隔线', formatReleaseNotes('## 更新\n---\n- 修复'), '• 修复');
+check('formatReleaseNotes 保留普通文本行', formatReleaseNotes('本次为常规维护版本'), '本次为常规维护版本');
+check('formatReleaseNotes 跳过空行', formatReleaseNotes('- a\n\n\n- b'), '• a\n• b');
+check('formatReleaseNotes 限 5 条', formatReleaseNotes('- 1\n- 2\n- 3\n- 4\n- 5\n- 6\n- 7'), '• 1\n• 2\n• 3\n• 4\n• 5');
+const longLine = 'x'.repeat(80);
+check('formatReleaseNotes 60 字截断加省略号', formatReleaseNotes(longLine), 'x'.repeat(60) + '…');
+check('formatReleaseNotes CRLF 归一', formatReleaseNotes('- a\r\n- b'), '• a\n• b');
 
 console.log(`\n测试结果: ${pass}/${pass + fail} PASS${fail === 0 ? ' ✓' : '，' + fail + ' FAIL ✗'}`);
 process.exit(fail === 0 ? 0 : 1);
