@@ -1,0 +1,66 @@
+# 桌面端发布流水线（阶段 1）
+# 用法：改好 package.json version → 打 tag（如 v1.4.8）→ push tag → 自动打包并建 Draft Release
+#       → 到 GitHub Releases 页面验看草稿、补写/核对更新说明 → 点 Publish 正式发布
+# 注意：Draft（草稿）状态下 electron-updater 拉不到，必须手动点发布后自动更新才生效
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # tag 必须与 package.json version 逐字一致（去 v 前缀），防止发错版
+      - name: 校验 tag 与 package.json 版本一致
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          PKG=$(node -p "require('./package.json').version")
+          if [ "$TAG" != "$PKG" ]; then
+            echo "::error::tag v$TAG 与 package.json version $PKG 不一致——请先改版本号再打 tag"
+            exit 1
+          fi
+
+      - name: 安装依赖
+        run: npm ci
+
+      # 只打包不发布：dist/ 里会生成 exe + blockmap + latest.yml（electron-updater 必需）
+      - name: 打包 Windows 安装包
+        run: npx electron-builder --win --publish never
+
+      # release-notes/<tag>.md 存在则作为发布说明，否则默认文案（阶段 2 notes 单源化的预埋）
+      - name: 准备 release body
+        shell: bash
+        run: |
+          if [ -f "release-notes/${GITHUB_REF_NAME}.md" ]; then
+            cp "release-notes/${GITHUB_REF_NAME}.md" release-body.md
+          else
+            printf '本次发布未附更新说明。\n' > release-body.md
+          fi
+
+      # 建 Draft Release（不直接公开），皇上在 GitHub 网页验看后手动点 Publish
+      # 预发布判定：tag 含 "-"（如 v1.4.7-alpha.3）→ 标记为 prerelease，
+      # electron-updater 对 alpha 安装版可见、正式版不受影响
+      - name: 创建 Draft Release 并上传安装包
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          body_path: release-body.md
+          files: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml
