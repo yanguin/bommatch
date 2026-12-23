@@ -96,6 +96,11 @@
 - **外推提醒**：大毅无产品库，按命名规则外推——包装码除 EBR/RMH=E 外默认 T，系列映射与包装码为规则外推，出货前须人工核对
 - 导出Excel功能
 
+### 🛡️ 安全基线（2026-12-23 加固）
+- **桌面本地依赖 + 渲染进程降权**：Vue 2 / Element UI / xlsx 全走本地 `node_modules/`，`index.html` 加 CSP，`main.js` 设 `nodeIntegration:false` / `contextIsolation:true` / `sandbox:true`，`core-loader.js` 载入共享核心，`preload.js` 经 `contextBridge` 仅暴露 23 个白名单 IPC 通道；外链与文件定位由主进程校验后执行
+- **外链与下载白名单**：桌面与 Android 仅允许 http(s) + `*.viiyong.com`（拒 userinfo 与后缀混淆）；规格书保存名消毒并校验目标目录边界；Android 桥校验调用来源、按扩展名给 MIME、下载 20MB / HTML 2MB / base64 28MB / 参数 256KB 上限，重定向逐跳校验 ≤5 跳
+- **数据完整性**：产品库导入损坏自动回落内置库并原子写入（临时文件 + `renameSync`）；授权检查仅 https、跳转 ≤5、响应 ≤1MB；移动端产品库更新仅官方 GitHub 直链、强制安全上下文与 64 位 SHA-256 校验，移除第三方代理
+
 ### 🖥️ 应用特性
 - **单实例锁** - 应用已在运行时再次启动，自动退出新进程并把已有窗口带到前台
 - **四张结果表全量列筛选** - 微容筛选/BOM/强茂/大毅表头漏斗图标，多值勾选 + 实时搜索 + 全选/反选 + 级联联动（选项基于其他列筛完的剩余行统计）
@@ -110,10 +115,14 @@
 - **「特点」筛选项** - 型号筛选与产品库（微容）列筛选以**完整特点组合串**作为可选项，与数据 `features` 字段逐字一致（不拆分单个特点），例如 `AEC-Q200、RoHS、REACH`（5174 条）与 `AEC-Q200、弯曲裂纹、软端子、RoHS、REACH`（160 条）；全库共 6 组组合，勾选 = 整串精确等值匹配、同列多组 OR。强茂库无此字段（0/604）、BOM / 大毅行无此概念，均不挂载
 - **共享 UI 组件** - `<chip-select>`（多选/单开关 chips，7 处复用）与 `<status-chips>`（状态 chips，BOM / 大毅二层过滤共用）收敛单源，新增一组 chips 一行标签搞定
 - **持久化与联网更新** - 导入库与自定义命名页签存 IndexedDB，重启生效；产品库联网更新走 GitHub Release 资产（版本比对 → 流式下载 → SHA-256 四道校验）。**强茂在线更新当前暂停**（`mobile/app.js` 的 `QM_LIB_UPDATE_PAUSED = true`，仅微容参与在线更新，管理页有暂停提示；恢复时改回 `false` 即可，实现原样保留）
-- **BOM 文件/粘贴双模式** - 上传 Excel（与桌面同一严格 `parseDesc` 引擎，支持多 sheet 与自定义描述列名）或粘贴物料描述（宽松解析），9 卡统计 + 多 sheet 标签 + 导出 Excel（APK 经 `AndroidBridge.saveFile` 落下载目录）
-- **打包装机** - `node scripts/sync-android-assets.js` 同步 assets（30 文件，四核心）→ gradle assembleDebug → adb install -r（完整环境命令与踩坑见 PLAN.md §2.1 附）；真机核验截图存 `mobile/_device_cf_menu.png` / `_device_cf_feature.png`。2026-12-23 特点整串版重装（12M）经 uiautomator 核验 6 组整串选项与勾选 `AEC-Q200、弯曲裂纹、软端子、RoHS、REACH` 得 `160/22471 条`。Android 侧 `applicationId=com.viiyong.bommatch`，minSdk 24 / targetSdk 34，debug 签名
-- **复制详细信息** - 型号筛选结果选择条提供「复制详细信息（<上次预设>）」主按钮 +「格式 ▾」预设菜单（7 个内置预设），与电脑端「更多」菜单同源 `copy-format-core.js`。复制范围为**已勾选行**，字段组合/分隔符/空段省略/推导符 `==》`/规格书链接补全/多行分隔与电脑端逐字一致；上次使用预设沿用同一 localStorage 键 `bommatch_copy_cfg`。**限制**：仅型号筛选页有勾选框的结果行支持（与桌面仅该页有「更多」菜单一致）；勾选/全选/反选只作用于列筛选后可见前 200 条；自定义格式编辑弹窗仅桌面端，移动端可读取已存自定义预设；APK WebView 剪贴板优先 `navigator.clipboard`，不可用时走 `document.execCommand('copy')` 兜底
-- **E2E 基线** - 8 套 Playwright 无头回归（`_verify_mobile_*.js`）共 **152 项** 全绿 + console 0 错误；改移动端必跑全量。结果列表渲染上限 200 条（桌面为 2000 条）
+- **BOM 匹配仅文件入口** - 上传 Excel / CSV（与桌面同一严格 `parseDesc` 引擎，支持多 sheet 与自定义描述列名），9 卡统计 + 多 sheet 标签 + 导出 Excel（APK 经 `AndroidBridge.saveFile` 落下载目录）；「开始匹配」固定在页面底部操作条（与型号筛选多型号页同款 `.ffbar` + 64px 占位），未选文件时禁用，匹配完成后底部由结果区「重新输入 / ↓ 导出 Excel」操作条接管；2026-12-23 移除「粘贴文本」模式，避免与型号筛选多型号页功能重复，粘贴单条/多条型号请走型号筛选
+- **打包装机** - `node scripts/sync-android-assets.js` 同步 assets（30 文件，四核心）→ gradle assembleDebug → adb install -r（完整环境命令与踩坑见 PLAN.md §2.1 附）；（以下为真机核验历史记录；2026-12-23 起装机边界改为「安装 + 打开无崩溃 + 列待自测清单」，不再截图与代操作）截图存 `mobile/_device_cf_menu.png` / `_device_cf_feature.png`；特点整串版重装（12M）曾核验 6 组整串选项与勾选 `AEC-Q200、弯曲裂纹、软端子、RoHS、REACH` 得 `160/22471 条`。Android 侧 `applicationId=com.viiyong.bommatch`，minSdk 24 / targetSdk 34，debug 签名
+- **复制详细信息** - 型号筛选结果选择条提供「复制详细信息（<上次预设>）」「复制产品型号」「格式 ▾」预设菜单（7 个内置预设 + 自定义预设）与「自定义复制格式…」弹窗，与电脑端「更多」菜单同源 `copy-format-core.js`。复制范围为**已勾选行**，字段组合/分隔符/空段省略/推导符 `==》`/规格书链接补全/多行分隔（**换行 `\n` 或 Tab `\t` 贴 Excel**）/风格开关（容值大写、SMD 封装前缀）与电脑端逐字一致；支持字段胶囊增删调序、实时预览、存为预设、删除预设与一键恢复内置预设；上次使用预设沿用同一 localStorage 键 `bommatch_copy_cfg`。**限制**：仅型号筛选页有勾选框的结果行支持（与桌面仅该页有「更多」菜单一致）；勾选/全选/反选只作用于列筛选后可见前 200 条；两端运行环境独立、不跨设备同步；两端均为纯文本 `text/plain`（桌面明确不提供 `text/html`）；APK WebView 剪贴板优先 `navigator.clipboard`，不可用时走 `document.execCommand('copy')` 兜底
+- **命名规则图片放大预览** - 点击任意规则图（内置微容 3 张 / 村田 4 张 / 自定义导入图片）进入全屏预览：**点击预览任意位置关闭**（含图片、标题、空白区，右上角「✕」仍可用；单击延时 260ms 判定，双击/拖动/捏合不误关），另支持**双指捏合缩放**（50%~600%）、**单指拖动**、**双击/按钮/滚轮缩放**、「重置」回 100% 居中与安卓返回键关闭。因移动端 viewport 设了 `user-scalable=no`（防止 App 界面误缩放）且 WebView 未开内置缩放，故自建手势查看器；桌面端弹窗的 Ctrl+滚轮缩放与拖动逻辑完全不动
+- **卡片「详情」与规格书文件下载** - 型号筛选结果卡片的按钮文案为「详情」（点击打开官网 `/product/<PR-ID>` 详情页，与桌面 `openSpecUrl` 同链路）；「↓ 规格书」批量下载不再 `window.open` 打开预览：APK 经 `AndroidBridge.pickSpecSave` 弹系统文件选择器（单份「另存为」选位置与文件名、多份「选文件夹」），Java 原生解析详情页当日签名 PDF 并写入所选目录（规避 WebView 跨域）；浏览器路径先解析签名 PDF 再走 `a[download]` 触发「另存为」。下载失败如实 toast，不静默打开网页
+- **下载进度提示栏** - 「↓ 规格书」下载期间在型号筛选结果区显示实时百分比 + 进度条（解析链接 / 下载 PDF / 写入文件 / 已完成），完成后显示成功或失败结果与可关闭提示；APK 侧 180 秒超时兜底，避免界面卡在「下载中」
+- **安卓返回键回首页** - 原因：移动端 SPA 切页不改 WebView 历史，`MainActivity.onBackPressed()` 在 `web.canGoBack()` 为 false 时直接退出活动，导致匹配子页按返回键误退应用。改动：BOM 匹配、型号筛选、强茂查询、大毅换算、产品库浏览与产品库管理等匹配子页进入时压一条 `history.state.bommatchPage` 历史，返回键 `popstate` 回到根状态时统一 `go('home')`，界面按钮回首页时收敛历史；首页、命名规则页与图片全屏预览保持原返回行为（预览仍由返回键优先关闭）；`MainActivity.java` 零改动
+- **E2E 基线** - 10 套 Playwright 无头回归（`_verify_mobile_*.js`）共 **243 项** 全绿 + console 0 错误；改移动端必跑全量。结果列表渲染上限 200 条（桌面为 2000 条）
 
 ### ✅ 回归测试基线
 
@@ -123,13 +132,16 @@
 | `node _test_multi_filter.js` | `filter-core.js` 共享筛选 + main.js IPC 接线断言 + 特点整串组合回归 | 47 PASS / 0 FAIL |
 | `node _test_version_cmp.js` | semver 版本比较 + `formatReleaseNotes` | 57 PASS / 0 FAIL |
 | `node _test_range_filter.js` | 容量/电压精确与范围筛选 | 20 PASS / 0 FAIL |
-| `node _test_copy_fmt.js` | 复制格式模板、内置预设与桌面/移动端接线 | 21 PASS / 0 FAIL |
+| `node _test_copy_fmt.js` | 复制格式模板、内置预设与桌面/移动端接线 | 23 PASS / 0 FAIL |
 | `node _test_cog_norm.js` | 型号字母 O→0、NP0/NPO→C0G 归一 | 14 PASS / 0 FAIL |
 | `node _test_avx_ty_auto.js` | AVX 车规 K 系 + 太诱车规 M 系 | 25 PASS / 0 FAIL |
+| `node _test_p0_security.js` | 桌面 CSP/本地依赖/23 通道白名单 + Android 桥常量 + Playwright 双加载链 | 38 PASS / 0 FAIL |
+| `node _test_p1_security.js` | 路径穿越、外链白名单、损坏回落、原子写入、`httpGet` 重定向、版本比较、哈希闸 | 40 PASS / 0 FAIL |
+| `node _verify_gate_order.js` | D12 闸门加载时机（确定性规则 + 会话实证） | 11 PASS / 0 FAIL |
 | `node _test_tpl_compile.js` | `index.html` Vue 模板编译 | PASS |
-| `node _verify_mobile_*_e2e.js` | 移动端 8 套 Playwright 无头真点击 | 152 项全绿，console 0 |
+| `node _verify_mobile_*_e2e.js` | 移动端 10 套 Playwright 无头真点击 | 243 项全绿，console 0 |
 
-> 改动 `matcher-core.js` / `matcher-resistor.js` / `filter-core.js` / `copy-format-core.js` 后须跑对应回归；移动端改动须跑全量 8 套 E2E。详见 PROJECT.md「完成标准」。
+> 改动 `matcher-core.js` / `matcher-resistor.js` / `filter-core.js` / `copy-format-core.js` 后须跑对应回归；改动安全/权限代码另跑 `_test_p0_security.js` + `_test_p1_security.js`；移动端改动须跑全量 10 套 E2E。详见 PROJECT.md「完成标准」。
 
 ### 📖 命名规则悬浮窗
 - 右下角圆形悬浮按钮，悬停显示"命名规则"提示
@@ -146,9 +158,11 @@
 
 ```
 bommatch/
-├── main.js                 # Electron 主进程：IPC 通道、读库、更新、规格书签名解析
+├── main.js                 # Electron 主进程：IPC 通道、读库、更新、规格书签名解析、外链白名单
+├── preload.js              # contextBridge 最小桥：23 个白名单 IPC 通道
+├── core-loader.js          # 桌面 window.module shim：本地化载入 xlsx 与五核心模块
 ├── renderer.js             # 渲染进程：Vue 2 UI 逻辑（BOM/筛选/换算/列筛选/复制格式）
-├── index.html              # 桌面主界面（Element UI + x-template 组件）
+├── index.html              # 桌面主界面（本地 Element UI + CSP + x-template 组件）
 ├── matcher-core.js         # MLCC 解析与匹配核心（他牌型号 + BOM 描述，桌面/移动直引）
 ├── matcher-resistor.js     # 电阻型号解析与大毅换算核心（独立模块，桌面/移动直引）
 ├── filter-core.js          # 型号筛选共享纯函数（桌面 IPC 与移动端同源直引）
@@ -159,10 +173,12 @@ bommatch/
 ├── package.json            # 项目配置 + electron-builder 打包配置 build.files（asar 排除清单）
 ├── package-lock.json       # 依赖锁文件（改版本号时根包两处 version 同步）
 │
-├── _test_*.js              # 根目录回归测试（dayi/multi_filter/version_cmp/range_filter/copy_fmt/cog_norm/avx_ty_auto/tpl_compile）
-├── _verify_mobile_*_e2e.js # 移动端 8 套 Playwright 无头 E2E 脚本（含复制详细信息）
+├── _test_*.js              # 根目录回归测试（dayi/multi_filter/version_cmp/range_filter/copy_fmt/cog_norm/avx_ty_auto/tpl_compile/p0_security/p1_security）
+├── _verify_mobile_*_e2e.js # 移动端 10 套 Playwright 无头 E2E 脚本（含复制详细信息、命名规则图片放大、返回键）
+├── _verify_gate_order.js   # D12 闸门工具序确定性校验
 ├── _check_*.js / _verify_*.js # 临时核验/诊断脚本（不打包进 asar）
 │
+├── docs/                   # 安全审查归档：已修改内容 / 待办事项 / 待办修复方案 / D12 闸门修复方案
 ├── PROJECT.md              # 项目目标、硬约束、完成标准（修改前必读）
 ├── PLAN.md                 # 数据维护/构建/代码修改流程、里程碑与待办
 ├── STATUS.md               # 当前状态、已完成条目、已知问题、下一步
@@ -249,11 +265,13 @@ python -m http.server 8643
 打 APK（改动 `mobile/` 或根目录三核心后必须重跑同步脚本；完整 Gradle 环境变量命令与踩坑见 PLAN.md §2.1 附）：
 
 ```bash
-node scripts/sync-android-assets.js   # 幂等同步 26 个文件到 android/app/src/main/assets/
+node scripts/sync-android-assets.js   # 幂等同步 30 个文件到 android/app/src/main/assets/
 # 在 android/ 下执行 gradle clean assembleDebug（命令见 PLAN.md §2.1 附）
 # 产物：android/app/build/outputs/apk/debug/app-debug.apk
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
+
+装机后只确认 App 打开无崩溃（进程存活、前台、logcat 无 crash），随后列出本次待自测内容清单；不截图、不代为操作手机功能，功能点验由测试者手工完成，功能正确性由回归测试与 E2E 承担。
 
 ### 运行回归测试
 ```bash
@@ -261,7 +279,7 @@ node _test_dayi.js            # 大毅电阻 207 PASS
 node _test_multi_filter.js    # 共享筛选 47 PASS
 node _test_version_cmp.js     # 版本与 notes 57 PASS
 node _test_tpl_compile.js     # Vue 模板编译
-# 移动端 7 套 E2E（需本机 Playwright/Edge）：
+# 移动端 10 套 E2E（需本机 Playwright/Edge）：
 node _verify_mobile_filter_e2e.js
 ```
 
@@ -446,9 +464,11 @@ node _test_dayi.js && node _test_multi_filter.js
 1. 勾选目标行（或点「全选」/「反选」），选择条显示「已选 N」。
 2. 点「复制详细信息（型号/规格）」→ 直接按上次预设复制勾选行，例如：
    `T225K0402X5R100NCT/0402/X5R/2.2uF/±10%/10V`
-3. 点「格式 ▾」→ 可选「规格」「规格==》型号」「ERP反查」「ERP全字段」「原描述」「型号/输入型号」，选后立即复制并记住该预设。
+3. 点「格式 ▾」→ 可选「规格」「规格==》型号」「ERP反查」「ERP全字段」「原描述」「型号/输入型号」与「自定义复制格式…」，选后立即复制并记住该预设。
+4. 点「复制产品型号」→ 仅复制勾选行产品型号（多行 `\n` 分隔，暂无匹配行输出「暂无匹配」，与电脑端「复制产品型号」一致）。
+5. 自定义格式：在「自定义复制格式…」弹窗点选预设 / 增删调序字段胶囊 / 设分隔符 / 选「换行」或「Tab（贴 Excel）」/ 开关容值大写与 SMD 前缀 / 看实时预览 / 「存为预设」或「复制」。
 
-限制：仅型号筛选页支持；全选/反选只覆盖列筛选后可见前 200 条；自定义格式编辑请在电脑端完成（移动端使用同名 localStorage 键 `bommatch_copy_cfg`，两端运行环境独立、不跨设备同步）。
+限制：仅型号筛选页支持；全选/反选只覆盖列筛选后可见前 200 条；两端使用同名 localStorage 键 `bommatch_copy_cfg`，但运行环境独立、不跨设备同步；两端均为纯文本复制（不提供富文本 HTML）。
 
 ## 系列说明（wrMLCC）
 
@@ -495,8 +515,9 @@ node _test_dayi.js && node _test_multi_filter.js
 5. 规格书链接域名 `https://www.viiyong.com`：官网 2026-12-18 改版后，库内存的是详情页相对路径（`/product/<PR-ID>`），打开/下载时实时换取**当日签名 PDF**（几小时过期，属正常现象）；「复制规格书」导出的是详情页稳定链接
 6. 打包前需要在 `build/` 目录放置 `icon.ico` 图标文件
 7. 强茂联网更新当前暂停（`QM_LIB_UPDATE_PAUSED = true`），产品库联网更新仅微容生效；强茂在线更新历史实现仅会话内生效、重启回内置库，恢复开关前须知悉此不对称
-8. 两条未实测链路：真实 GitHub Release 镜像的失败路径（E2E 用本地镜像重定向验证）、移动端规格书批量下载的真实 viiyong.com 链路（CORS / 当日签名防盗链，失败自动回退浏览器打开）
+8. 两条链路说明：真实 GitHub Release 镜像的失败路径未实测（E2E 用本地镜像重定向验证）；移动端规格书下载 APK 走 Java 原生解析详情页→签名 PDF（已实测官网真实详情页 `PR-15197` 返回 `%PDF-1.7` 463,974 字节），浏览器路径受官网 CORS 限制，建议在 APK 内下载
 9. 已知库覆盖缺口（桌面移动同源）：V561K0084X5R6R3N1P（008004 超微型）sizeInch 不识别；村田 GRM 16V X7R 100nF 库内 0603 X7R 104 仅 100V 档
+10. 安全边界：桌面与 Android 外链、规格书下载仅限 `*.viiyong.com`；移动端产品库更新须在 HTTPS 安全上下文下运行并强制校验 SHA-256，否则拒收（不静默降级）；审查报告遗留 P2×5 + P3×5 与验证覆盖边界见 PROJECT.md「已知问题」与 PLAN.md §4.4
 
 ## 发布流程（CI 自动打包 + GitHub Releases 热更新）
 
@@ -533,6 +554,16 @@ node _test_dayi.js && node _test_multi_filter.js
 
 ## 更新日志
 
+- **未发布** - 2026-12-23：全项目代码审查 P0×2 + P1×5 安全加固落地（业务接口零变化）——桌面去 unpkg.com 改本地依赖 + CSP + 渲染进程降权（`preload.js` / `core-loader.js` / 23 通道白名单 IPC）；Android JS 桥补来源/URL 白名单、文件名消毒、按扩展名 MIME、大小上限与逐跳重定向校验；外链与下载路径双端限域、损坏导入库回落与原子写入、授权检查仅 https + ≤5 跳 + ≤1MB、移动端逐段版本比较与移除第三方代理并强制 SHA-256。`_test_p0_security.js` 38/38、`_test_p1_security.js` 40/40、10 套 E2E 243 项全绿、`gradle assembleDebug` 成功；D12 闸门条款修订 + `_verify_gate_order.js` 11/11。四文档（PROJECT/PLAN/STATUS/README）同步基线；APK 待重编以纳入 P1 修复
+- **未发布** - 2026-12-23：7 个子页左上角返回箭头由文本 `‹` 改为 20×20 SVG（`‹` 为基线排版的引号字形，墨迹在 Noto Sans SC 下比按钮中心偏下 3px，调行高无效；SVG 不参与基线排版，34×34 按钮内上下左右各留白 7px）。`_verify_mobile_back_e2e.js` 35→38、10 套 E2E 243 项全绿，APK 同步重打并覆盖安装（dfd3ecaf），启动无崩溃
+- **未发布** - 2026-12-23：BOM 匹配「开始匹配」按钮移至页面底部固定操作条（`.ffbar` + 64px 占位 + 全宽 `.go`，与型号筛选多型号页同款；匹配完成后由结果区「重新输入 / ↓ 导出 Excel」操作条接管底部）。`_verify_mobile_bomfile_e2e.js` 24→28、10 套 E2E 240 项全绿，APK 同步重打并覆盖安装（dfd3ecaf），启动无崩溃；按装机边界不截图、不代操作手机功能
+- **未发布** - 2026-12-23：移动端 BOM 匹配移除「粘贴文本」入口，仅保留「选择 Excel / CSV 文件」一种方式（原因：粘贴文本与型号筛选多型号页功能重复）；清理 `bomInputMode`/`bomText`、双模式分支及无 `byLetter` 回退等失效代码，桌面零改动。`_verify_mobile_bomfile_e2e.js` 22→24（新增无粘贴入口/布局断言）、`_verify_mobile_unifilter_e2e.js` BOM 段改走文件上传，10 套 E2E 234→236 项全绿，APK assets 同步重打
+- **未发布** - 2026-12-23：安卓返回键处理——原因：SPA 切页不改 WebView 历史，`onBackPressed()` 在 `canGoBack()==false` 时直接退出，匹配子页按返回键误退应用；改动：BOM 匹配、型号筛选、强茂、大毅、产品库与产品库管理等匹配子页按返回键回首页，首页、命名规则页与图片预览保持原行为，Java 侧零改动。新增 `_verify_mobile_back_e2e.js` 35/35，移动端 10 套 E2E 199→234 项全绿，APK assets 同步重打
+- **未发布** - 2026-12-23：移动端复制格式补齐与电脑端完全对齐——新增「复制产品型号」与「自定义复制格式…」弹窗（字段胶囊增删调序、分隔符、多行**换行/Tab 分隔**、容值大写/SMD 前缀、实时预览、存为预设/删除/恢复内置预设），全部委托 `copy-format-core.js`；两端均纯文本 `text/plain` 不提供富文本 HTML；`_test_copy_fmt.js` 21→23、`_verify_mobile_copy_e2e.js` 15→32、9 套 E2E 183→199 项全绿，桌面零改动；APK assets 已同步重打，手机随后连上已装机（dfd3ecaf，15:55:51）
+- **未发布** - 2026-12-23：修复 APK「↓ 规格书」SAF 选完位置后卡「下载中」——根因 Java `evaluateJavascript` 调 `window.__bommatchSpecSaveCb`，JS 此前只挂实例属性 `_specSaveCb` 导致回调丢失；改为挂 `window` 全局回调并加 180 秒超时兜底，新增实时百分比/进度条提示栏（Java 流式回报解析/下载/写入进度，完成后提示成功或失败）。`_verify_mobile_filter_e2e.js` 21→28 项、9 套 E2E 183 项全绿；APK 重装真机实测保存 463,368 字节 `%PDF-1.7` 到所选文件夹
+- **未发布** - 2026-12-23：移动端型号筛选卡片「规格书」按钮改名「详情」（点击仍打开 `/product/<PR-ID>` 详情页）；「↓ 规格书」下载改为**真实文件下载**：APK 经 `AndroidBridge.pickSpecSave` 弹 SAF 保存位置选择器（单份另存为 / 多份选文件夹），Java 原生解析详情页当日签名 PDF 并落盘，去掉 `window.open` 回退；浏览器路径解析签名 PDF 后走 `a[download]`。`_verify_mobile_filter_e2e.js` 18→21 项（新增「详情」文案、无 `window.open`、PDF 下载事件断言），9 套 E2E 176 项全绿；APK 重打 12M 并 adb 重装真机核验通过
+- **未发布** - 2026-12-23：命名规则图片全屏预览交互调整为**点击预览任意位置关闭**（含图片本体/标题/空白区，保留右上角「✕」；单击 260ms 延时判定，双击缩放、拖动、捏合不误关）；`_verify_mobile_naming_zoom_e2e.js` 扩至 21/21，移动端 9 套 E2E 173 项全绿；APK 重打并 adb 重装，真机点验图片点击关闭与「✕」关闭均通过
+- **未发布** - 2026-12-23：移动端「命名规则」页图片支持点击放大预览（全屏、双指缩放 50%~600%、单指拖动、双击/按钮/滚轮缩放、重置、点空白/返回键关闭）；原因：viewport `user-scalable=no` 禁全局缩放且 WebView 未开内置缩放，原 `.nimg` 仅 `width:100%` 静态展示。桌面端弹窗不受影响；新增 `_verify_mobile_naming_zoom_e2e.js` 16/16，移动端 9 套 E2E 168 项全绿；APK 已同步重打（12M）并 adb 重装，真机点验放大/拖动/返回键关闭通过
 - **未发布** - 2026-12-23：移动端列筛选「特点」改为**完整特点组合串**分类（原拆分为单特点分词），选项与数据 `features` 字段逐字一致（6 组组合，如 `AEC-Q200、RoHS、REACH`、`AEC-Q200、弯曲裂纹、软端子、RoHS、REACH`），勾选按整串精确等值匹配；型号筛选页与产品库页同步；`_test_multi_filter.js` 47/47、移动端 8 套 E2E 152 项全绿；APK 重新打包并 adb 重装，真机核验 6 组选项与 160/22471 过滤结果
 - **未发布** - 2026-12-23：移动端型号筛选结果新增「复制详细信息」（与电脑端模板化复制同源）——抽出 `copy-format-core.js` 共享核心，桌面 renderer.js 与移动端 app.js 同源委托；选择条加主按钮（按上次预设直接复制）+「格式 ▾」预设菜单（7 个内置预设），复制勾选行、字段/分隔符/空段省略/推导符/规格书链接/多行分隔与电脑端逐字一致，lastId 沿用 `bommatch_copy_cfg`；`sync-android-assets.js` 同步清单扩至四核心；`_test_copy_fmt.js` 21/21 + 新增 `_verify_mobile_copy_e2e.js` 15/15 + 移动端 8 套 E2E 149 项全绿
 - **未发布** - 2026-12-23：桌面重新打包（1.4.7-alpha.3）+ asar 瘦身（94M→66M，排除归档/移动端/Android/测试脚本，泄漏 0）+ README 补齐新开发者导览（项目简介与双端共享架构、回归测试基线、目录结构、使用示例、运行与 APK 打包步骤；同步强茂在线更新暂停、大毅外推提醒与未实测链路）；回归 dayi 207/207 + multi 43/43 全绿
