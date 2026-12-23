@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>BOMMatch 移动版</title>
+<link rel="icon" type="image/jpeg" href="assets/logo.jpg">
+<style>
+:root{
+  --bg:#F4F7FA; --card:#FFFFFF; --ink:#0E2A47; --sub:#8A97A8; --line:#EDF1F6;
+  --primary:#1E9BFF; --primary-tint:#E8F4FF;
+  --green:#16A34A; --green-tint:#E7F7EE; --green-deep:#0E9F6E;
+  --orange:#F59E0B; --orange-tint:#FEF3E2;
+  --red:#EF4444; --red-tint:#FDECEC;
+  --navy:#123B5C;
+  --radius:14px; --shadow:0 4px 16px rgba(14,42,71,.06);
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[v-cloak]{display:none}
+html,body{background:var(--bg);}
+body{font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--ink);
+  max-width:430px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;}
+#app{flex:1;display:flex;flex-direction:column;min-height:100vh;}
+.page{flex:1;padding:18px 18px 96px;}
+/* 顶部 */
+.top{display:flex;align-items:center;gap:10px;margin-bottom:4px;}
+.top .back{width:34px;height:34px;border-radius:10px;background:var(--card);box-shadow:var(--shadow);
+  display:flex;align-items:center;justify-content:center;border:none;color:var(--ink);font-size:18px;cursor:pointer;}
+.h1{font-size:24px;font-weight:800;letter-spacing:.5px;}
+.h1.small{font-size:19px;}
+.ver{margin-left:auto;font-size:11px;color:var(--primary);background:var(--primary-tint);
+  padding:3px 10px;border-radius:999px;font-weight:600;white-space:nowrap;}
+.brandtag{font-size:11px;color:var(--green);background:var(--green-tint);padding:3px 10px;border-radius:999px;font-weight:600;}
+/* 就绪横幅 */
+.ready{margin-top:14px;background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);
+  padding:14px 16px;}
+.ready .t{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green);}
+.dot.warn{background:var(--orange);}
+.dot.err{background:var(--red);}
+.ready .s{font-size:12px;color:var(--sub);margin-top:6px;line-height:1.6;}
+.bar{margin-top:10px;height:5px;border-radius:99px;background:var(--green-tint);overflow:hidden;position:relative;}
+.bar i{position:absolute;inset:0;background:var(--green);border-radius:99px;transition:width .3s;}
+.bar.loading i{width:35%!important;animation:slide 1.2s ease-in-out infinite alternate;}
+@keyframes slide{from{transform:translateX(-60%)}to{transform:translateX(260%)}}
+.bar.err i{background:var(--red);width:100%!important;}
+/* 品牌卡 */
+.cards{margin-top:14px;display:flex;flex-direction:column;gap:12px;}
+.card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);
+  padding:14px 16px;display:flex;align-items:center;gap:14px;cursor:pointer;border:none;text-align:left;width:100%;font-family:inherit;}
+.icon{width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:18px;}
+.icon.blue{background:var(--primary-tint);color:var(--primary);}
+.icon.indigo{background:#EDEBFF;color:#6366F1;}
+.icon.green{background:var(--green-tint);color:var(--green);}
+.icon.gray{background:#F0F3F8;color:var(--sub);}
+.card .tt{font-size:15px;font-weight:700;}
+.card .ss{font-size:12px;color:var(--sub);margin-top:3px;line-height:1.5;}
+.card .arr{margin-left:auto;color:#C6D0DC;font-size:16px;flex-shrink:0;}
+.sec{display:flex;align-items:center;margin:20px 0 10px;}
+.sec .t{font-size:14px;font-weight:800;}
+.sec .all{margin-left:auto;font-size:12px;color:var(--primary);cursor:pointer;}
+/* 最近使用 */
+.recent{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);}
+.recent .row{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer;}
+.recent .row:last-child{border-bottom:none;}
+.recent .ic{width:34px;height:34px;border-radius:9px;background:#F0F3F8;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.recent .tt{font-size:13px;font-weight:600;}
+.recent .ss{font-size:11px;color:var(--sub);margin-top:2px;}
+.empty{padding:22px;text-align:center;color:var(--sub);font-size:12px;}
+/* 底部导航 */
+.nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:430px;
+  background:var(--card);border-top:1px solid var(--line);display:flex;padding:8px 6px calc(10px + env(safe-area-inset-bottom));z-index:50;}
+.nav button{flex:1;background:none;border:none;font-family:inherit;display:flex;flex-direction:column;align-items:center;gap:3px;
+  color:var(--sub);font-size:10.5px;cursor:pointer;padding:2px 0;}
+.nav button .ic{padding:5px 16px;border-radius:999px;transition:.15s;display:flex;}
+.nav button.on{color:var(--primary);font-weight:700;}
+.nav button.on .ic{background:var(--primary);color:#fff;}
+/* 输入区 */
+.panel{margin-top:14px;background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 16px;}
+.panel .cap{font-size:13px;font-weight:800;}
+.panel .hint{font-size:11px;color:var(--sub);margin-top:2px;}
+textarea{width:100%;margin-top:10px;border:none;background:#F0F4F9;border-radius:10px;padding:12px;
+  font-family:ui-monospace,Consolas,monospace;font-size:12.5px;line-height:1.7;color:var(--ink);
+  resize:vertical;min-height:96px;outline:none;}
+textarea:focus{background:#EBF0F7;}
+.go{margin-top:12px;width:100%;background:var(--primary);color:#fff;border:none;border-radius:12px;
+  padding:12px;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer;}
+.go:disabled{opacity:.5;}
+.go.green{background:var(--green-deep);}
+/* 统计四格 */
+.stats{margin-top:14px;display:grid;grid-template-columns:repeat(4,1fr);gap:10px;}
+.stats.g3{grid-template-columns:repeat(3,1fr);}
+.stat{background:var(--card);border-radius:12px;box-shadow:var(--shadow);padding:12px 4px;text-align:center;}
+.stat .n{font-size:20px;font-weight:800;}
+.stat .l{font-size:11px;color:var(--sub);margin-top:2px;}
+.c-green{color:var(--green);} .c-orange{color:var(--orange);} .c-gray{color:#64748B;} .c-red{color:var(--red);} .c-primary{color:var(--primary);}
+/* chips */
+.chips{display:flex;gap:8px;margin-top:12px;overflow-x:auto;padding-bottom:2px;flex-wrap:wrap;}
+.chip{font-size:11.5px;padding:5px 12px;border-radius:999px;background:var(--card);color:var(--sub);
+  border:1px solid var(--line);cursor:pointer;white-space:nowrap;font-family:inherit;font-weight:600;}
+.chip.on{background:var(--navy);color:#fff;border-color:var(--navy);}
+.chip.g{color:var(--green);background:var(--green-tint);border-color:transparent;}
+.chip.o{color:var(--orange);background:var(--orange-tint);border-color:transparent;}
+.chip.r{color:var(--red);background:var(--red-tint);border-color:transparent;}
+.chip.on.g{background:var(--green);color:#fff;}
+/* 型号筛选：分段控件 / 筛选表单 / 选择条（对齐桌面单型号-多型号双态） */
+.seg{margin-top:12px;display:flex;background:var(--card);border-radius:12px;box-shadow:var(--shadow);padding:4px;gap:4px;}
+.seg button{flex:1;border:none;background:none;font-family:inherit;font-size:13px;font-weight:600;color:var(--sub);padding:8px 0;border-radius:9px;transition:.15s;cursor:pointer;}
+.seg button.on{background:var(--primary);color:#fff;}
+.seg.mini{margin-top:0;box-shadow:none;background:var(--primary-tint);padding:3px;gap:3px;flex-shrink:0;width:118px;}
+.seg.mini button{font-size:11px;padding:5px 0;color:var(--sub);}
+.seg.mini button.on{background:var(--primary);color:#fff;}
+.fsec{margin-top:12px;background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:12px 14px;}
+.ft{font-size:12.5px;font-weight:700;}
+.ftrow{display:flex;align-items:center;justify-content:space-between;}
+.fchips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}
+.finput{display:flex;gap:8px;margin-top:8px;}
+.finput input{flex:1;min-width:0;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:13px;font-family:inherit;background:#F7FAFD;color:var(--text);}
+.go.mini{margin-top:0;width:auto;padding:0 14px;font-size:12.5px;border-radius:10px;flex-shrink:0;}
+.parserow{display:flex;align-items:center;gap:8px;margin-top:8px;background:var(--primary-tint);border-radius:9px;padding:7px 10px;}
+.parserow .ptext{flex:1;min-width:0;font-size:12px;color:var(--primary);font-weight:600;word-break:break-all;}
+.parserow .pcopy{border:none;background:none;color:var(--primary);font-size:12px;font-weight:700;font-family:inherit;padding:0;cursor:pointer;flex-shrink:0;}
+.frow{display:flex;gap:8px;margin-top:8px;}
+.frow input{flex:1;min-width:0;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:13px;font-family:inherit;background:#F7FAFD;color:var(--text);}
+.frow select{border:1px solid var(--line);border-radius:10px;padding:9px 8px;font-size:13px;font-family:inherit;background:#F7FAFD;color:var(--text);flex-shrink:0;}
+.frow .unitfix{flex-shrink:0;display:flex;align-items:center;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#F0F3F8;font-size:12.5px;color:var(--sub);}
+.fcheck{display:flex;align-items:center;gap:7px;margin-top:10px;font-size:12.5px;color:var(--text);cursor:pointer;}
+.fcheck input{width:15px;height:15px;accent-color:var(--primary);}
+.warnline{font-size:11.5px;color:var(--red);}
+.ffbar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:430px;display:flex;gap:10px;padding:10px 18px calc(12px + env(safe-area-inset-bottom));background:var(--bg);z-index:5;box-shadow:0 -6px 16px rgba(23,43,77,.06);}
+.ffbar .go{margin-top:0;}
+.ffbar .ghost{flex-shrink:0;width:84px;background:var(--card);color:var(--sub);border:1px solid var(--line);border-radius:12px;font-size:14px;font-weight:600;font-family:inherit;cursor:pointer;}
+.stats2{margin-top:14px;}
+.selbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px;background:var(--card);border-radius:12px;box-shadow:var(--shadow);padding:8px 12px;}
+.copyfmt-menu{margin-top:6px;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);overflow:hidden;}
+.copyfmt-menu button{display:block;width:100%;text-align:left;border:none;border-bottom:1px solid var(--line);background:transparent;padding:9px 12px;font-family:inherit;font-size:12px;font-weight:600;color:var(--text);cursor:pointer;}
+.copyfmt-menu button:last-child{border-bottom:none;}
+.copyfmt-menu button:active{background:#F0F5FB;}
+.copyfmt-menu .ex{display:block;margin-top:2px;font-size:10px;font-weight:400;color:var(--sub);font-family:ui-monospace,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.selbar .mini2{border:1px solid var(--line);background:#F7FAFD;color:var(--text);border-radius:8px;font-size:11.5px;font-weight:600;font-family:inherit;padding:5px 10px;cursor:pointer;}
+.selbar .mini2.primary2{background:var(--primary);border-color:var(--primary);color:#fff;}
+.selbar .mini2:disabled{opacity:.5;}
+.selbar .seln{margin-left:auto;font-size:11.5px;color:var(--sub);}
+/* 2026-12-22 列筛选（钦定图 1 样式：徽章+搜索结果+可输入列下拉+列值勾选+自定义值+筛选/重置，多列 AND） */
+.cffbar{display:flex;align-items:center;gap:8px;margin-top:8px;}
+.cffbar .seln{margin-left:auto;font-size:11.5px;color:var(--sub);flex-shrink:0;}
+.cffbar .mini2{flex-shrink:0;}
+.cffbar .mini2{border:1px solid var(--line);background:#F7FAFD;color:var(--text);border-radius:8px;font-size:11.5px;font-weight:600;font-family:inherit;padding:5px 10px;cursor:pointer;}
+.cffbar .mini2.primary2{background:var(--primary);border-color:var(--primary);color:#fff;}
+.cffbar .seln{margin-left:auto;font-size:11.5px;color:var(--sub);}
+.cff{margin-top:8px;background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:12px;}
+.cff-top{display:flex;align-items:center;gap:10px;}
+.cff-badge{flex-shrink:0;background:var(--primary-tint);color:var(--primary);font-size:12px;font-weight:700;border-radius:8px;padding:6px 10px;}
+.cff-search{flex:1;min-width:0;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:#F7FAFD;font-family:inherit;font-size:13.5px;color:var(--text);}
+.cff-search:focus{outline:none;border-color:var(--primary);}
+.cff-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;}
+.cff-combo{position:relative;}
+/* 2026-12-23 钦命：列下拉由输入改为点选下拉框——按钮显示当前列 + ▼，点开菜单全量列出筛选项（含「特点」） */
+.cff-combo .cff-pickbtn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:10px 12px;border:1.5px solid var(--primary);border-radius:12px;background:#F7FAFD;font-family:inherit;font-size:13.5px;font-weight:600;color:var(--text);}
+.cff-combo .cff-pickbtn:focus{outline:none;}
+.cff-combo .arr{color:var(--primary);font-size:11px;pointer-events:none;flex:none;}
+.cff-menu{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:30;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(14,42,71,.14);max-height:200px;overflow-y:auto;}
+.cff-menu button{display:block;width:100%;text-align:left;border:none;background:none;font-family:inherit;font-size:13px;color:var(--text);padding:10px 14px;cursor:pointer;}
+.cff-menu button:active{background:var(--primary-tint);}
+.cff-menu button.cur{color:var(--primary);font-weight:700;}
+.colsearch{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#F7FAFD;font-family:inherit;font-size:13.5px;color:var(--text);}
+.colsearch:focus{outline:none;border-color:var(--primary);}
+.vallist{margin-top:10px;max-height:40vh;overflow-y:auto;border:1px solid var(--line);border-radius:12px;}
+.vallist .vrow{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);font-size:13.5px;color:var(--text);cursor:pointer;}
+.vallist .vrow:last-child{border-bottom:none;}
+.vallist .vrow input{width:16px;height:16px;accent-color:var(--primary);flex-shrink:0;}
+.vallist .vt{font-family:ui-monospace,Consolas,monospace;word-break:break-all;}
+.vallist .vn{margin-left:auto;color:var(--sub);font-size:12px;flex-shrink:0;}
+.vallist .empty{padding:18px 12px;text-align:center;color:var(--sub);font-size:12.5px;}
+.cff-custom{display:flex;align-items:center;gap:8px;margin-top:8px;border:1px dashed var(--primary);border-radius:10px;padding:9px 12px;font-size:12.5px;color:var(--primary);font-weight:600;cursor:pointer;background:var(--primary-tint);}
+.cff-btns{display:flex;gap:10px;margin-top:12px;}
+.cff-btns button{flex:1;height:44px;border-radius:12px;font-family:inherit;font-size:15px;font-weight:700;cursor:pointer;transition:background .12s,transform .06s;}
+.cff-apply{border:none;background:var(--primary);color:#fff;}
+.cff-apply:hover{background:#1889E6;}
+.cff-apply:active{background:#0F76CC;transform:scale(.98);}
+.cff-reset{background:var(--card);border:1.5px solid var(--primary);color:var(--primary);}
+.cff-reset:hover{background:#F0F8FF;}
+.cff-reset:active{background:var(--primary-tint);transform:scale(.98);}
+.rcheck{display:flex;align-items:center;flex-shrink:0;cursor:pointer;}
+.rcheck input{width:16px;height:16px;accent-color:var(--primary);}
+.specbtn{border:1px solid var(--primary);background:var(--primary-tint);color:var(--primary);border-radius:8px;font-size:11px;font-weight:700;font-family:inherit;padding:4px 9px;flex-shrink:0;cursor:pointer;}
+.meta.feat{font-size:11px;color:var(--sub);}
+.chip.on.o{background:var(--orange);color:#fff;}
+.chip.on.r{background:var(--red);color:#fff;}
+/* 结果卡 */
+.results{margin-top:12px;display:flex;flex-direction:column;gap:10px;}
+.rcard{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:13px 15px;}
+.rcard .top1{display:flex;align-items:flex-start;gap:8px;}
+.rcard .desc{font-size:13.5px;font-weight:700;line-height:1.5;word-break:break-all;}
+.badge{margin-left:auto;flex-shrink:0;font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;}
+.b-exact{color:var(--green);background:var(--green-tint);}
+.b-fuzzy{color:var(--orange);background:var(--orange-tint);}
+.b-ignore{color:var(--primary);background:var(--primary-tint);}
+.matchnames{white-space:pre-line;font-size:12px;overflow-wrap:anywhere;}
+.sheet-tabs{display:flex;gap:8px;margin-top:12px;overflow-x:auto;padding-bottom:2px;}
+.sheet-tab{border:1px solid var(--line);background:var(--card);color:var(--sub);font-family:inherit;font-size:11.5px;font-weight:600;padding:6px 12px;border-radius:999px;white-space:nowrap;cursor:pointer;flex-shrink:0;}
+.sheet-tab.active{background:var(--primary);border-color:var(--primary);color:#fff;}
+.sheet-tab.skipped{color:var(--orange);border-style:dashed;}
+.b-none{color:#64748B;background:#EEF2F7;}
+.b-fail{color:var(--red);background:var(--red-tint);}
+.b-ok{color:var(--green);background:var(--green-tint);}
+.inner{margin-top:9px;background:#F5F8FB;border-radius:9px;padding:9px 12px;}
+.inner .model{font-family:ui-monospace,Consolas,monospace;font-weight:800;font-size:13.5px;letter-spacing:.3px;}
+.inner .cand{font-size:11px;color:var(--sub);margin-left:8px;}
+.inner .failmsg{font-size:12px;color:var(--red);}
+.inner .models{display:flex;flex-wrap:wrap;gap:6px;}
+.mchip{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;font-weight:700;background:#fff;
+  border:1px solid var(--line);border-radius:7px;padding:4px 9px;}
+.meta{font-size:11.5px;color:var(--sub);margin-top:9px;line-height:1.6;}
+.meta b{color:var(--ink);font-family:ui-monospace,Consolas,monospace;font-weight:800;}
+.arrow{color:var(--green);font-weight:800;margin:0 2px;}
+/* 底部操作条 */
+.actions{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:430px;
+  display:flex;gap:10px;padding:10px 16px calc(12px + env(safe-area-inset-bottom));
+  background:linear-gradient(to top,var(--bg) 70%,rgba(244,247,250,0));z-index:40;}
+.actions button{flex:1;border-radius:12px;padding:12px;font-size:13.5px;font-weight:700;font-family:inherit;cursor:pointer;
+  border:1px solid var(--line);background:var(--card);color:var(--ink);}
+.actions button.primary{background:var(--primary);color:#fff;border-color:var(--primary);}
+.actions button.green{background:var(--green-deep);color:#fff;border-color:var(--green-deep);}
+/* 搜索 */
+.search{margin-top:14px;display:flex;gap:8px;}
+.search input{flex:1;border:none;background:var(--card);border-radius:12px;box-shadow:var(--shadow);
+  padding:12px 14px;font-size:13.5px;font-family:inherit;outline:none;color:var(--ink);}
+.search input::placeholder{color:#B4BFCC;}
+/* 表格行 */
+.plist{margin-top:12px;background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;}
+.prow{padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer;}
+.prow:last-child{border-bottom:none;}
+.prow .n{font-family:ui-monospace,Consolas,monospace;font-weight:800;font-size:13.5px;}
+.prow .m{font-size:11.5px;color:var(--sub);margin-top:4px;display:flex;gap:10px;flex-wrap:wrap;}
+.pill{background:#F0F4F9;border-radius:6px;padding:2px 7px;font-size:10.5px;color:#5A6B80;}
+/* detail sheet */
+.mask{position:fixed;inset:0;background:rgba(10,25,45,.45);z-index:60;}
+.sheet{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:430px;
+  background:var(--card);border-radius:18px 18px 0 0;padding:16px 18px calc(18px + env(safe-area-inset-bottom));z-index:61;
+  max-height:78vh;overflow-y:auto;}
+.sheet .hd{display:flex;align-items:center;margin-bottom:12px;}
+.sheet .hd .t{font-family:ui-monospace,Consolas,monospace;font-weight:800;font-size:16px;}
+.sheet .hd .x{margin-left:auto;border:none;background:#F0F3F8;width:30px;height:30px;border-radius:50%;
+  color:var(--sub);font-size:14px;cursor:pointer;}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.kv .it{background:#F5F8FB;border-radius:9px;padding:8px 11px;}
+.kv .k{font-size:10.5px;color:var(--sub);}
+.kv .v{font-size:13px;font-weight:700;margin-top:2px;font-family:ui-monospace,Consolas,monospace;word-break:break-all;}
+.toast{position:fixed;top:14%;left:50%;transform:translateX(-50%);background:rgba(14,42,71,.88);color:#fff;
+  padding:9px 20px;border-radius:999px;font-size:13px;z-index:99;}
+/* splash 封面 */
+.splash{position:fixed;inset:0;background:#fff;z-index:100;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:18px;transition:opacity .4s;}
+.splash img{width:110px;height:110px;border-radius:24px;box-shadow:var(--shadow);object-fit:cover;}
+.splash .t{font-size:22px;font-weight:800;letter-spacing:1px;}
+.splash .s{font-size:12px;color:var(--sub);}
+.fade{opacity:0;pointer-events:none;}
+/* 命名规则 */
+.nimg{width:100%;display:block;margin-top:12px;border-radius:12px;box-shadow:var(--shadow);background:#fff;}
+.pdf-frame{width:100%;height:70vh;border:none;margin-top:12px;border-radius:12px;background:#fff;box-shadow:var(--shadow);}
+.del-tab{margin-left:auto;border:1px solid var(--red-tint);background:var(--red-tint);color:var(--red);
+  border-radius:9px;padding:6px 12px;font-size:12px;font-weight:700;font-family:inherit;cursor:pointer;}
+/* 产品库模块（首页）与管理页 */
+.libmod{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:6px 14px;}
+.libmod-hd{display:flex;align-items:center;padding:9px 0 7px;border-bottom:1px solid var(--line);}
+.libmod-hd .tt{font-size:15px;font-weight:700;}
+.mgmt{margin-left:auto;border:none;background:var(--primary-tint);color:var(--primary);
+  border-radius:999px;padding:5px 14px;font-size:12px;font-weight:700;font-family:inherit;cursor:pointer;}
+.mgmt:active{opacity:.75;}
+.librow{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);cursor:pointer;}
+.librow:last-child{border-bottom:none;}
+.librow .col{min-width:0;flex:1;}
+.librow .tt{font-size:13.5px;font-weight:700;}
+.librow .ss{font-size:11px;color:var(--sub);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.librow .badge{flex-shrink:0;}
+.loadbtn{flex-shrink:0;border:1px solid var(--primary);background:#fff;color:var(--primary);
+  border-radius:999px;padding:4px 12px;font-size:11.5px;font-weight:700;font-family:inherit;cursor:pointer;}
+.note{font-size:11px;color:var(--sub);margin-top:8px;line-height:1.6;}
+.note b{color:var(--primary);font-weight:700;}
+.liberr{margin-top:10px;background:var(--red-tint);color:var(--red);border-radius:9px;
+  padding:9px 12px;font-size:11.5px;line-height:1.6;word-break:break-all;}
+.hsec{font-size:12.5px;font-weight:800;margin:18px 0 8px;color:var(--ink);}
+.hbtn{margin-top:10px;width:100%;background:#fff;color:var(--primary);border:1.5px solid var(--primary);
+  border-radius:12px;padding:11px;font-size:13.5px;font-weight:700;font-family:inherit;cursor:pointer;}
+.hbtn:disabled{opacity:.45;cursor:default;}
+.hbtn.primary{background:var(--primary);color:#fff;}
+</style>
+</head>
+<body>
+<div id="app" v-cloak>
+  <!-- 封面：APK 启动图，logo.jpg -->
+  <div class="splash" :class="{fade: !splash}"><img src="assets/logo.jpg" alt="logo"><div class="t">BOMMatch</div><div class="s">MLCC · MOSFET · 电阻 替代料匹配</div></div>
+
+  <div class="page">
+    <!-- ===== 首页 ===== -->
+    <template v-if="view==='home'">
+      <div class="top">
+        <div class="h1">BOM 部件匹配</div>
+        <div class="ver">v{{ version }}</div>
+      </div>
+      <!-- 产品库模块（2026-12-22 钦定上移：页面标题下、品牌卡上方）：加载状态 + 双库实时状态 + 管理入口（合并原独立「产品库已就绪」横幅，去重保留双方功能） -->
+      <div class="libmod">
+        <div class="libmod-hd"><div class="tt">产品库</div><button class="mgmt" @click="go('libmgmt')">管理</button></div>
+        <div class="librow">
+          <span class="dot" :class="{warn: loading, err: !!loadErr}"></span>
+          <div class="col">
+            <div class="tt">{{ readyTitle }}</div>
+            <div class="ss">{{ readySub }}</div>
+          </div>
+          <div class="badge" :class="loadErr ? 'b-fail' : loading ? 'b-none' : 'b-ok'">{{ loadErr ? '失败' : loading ? '加载中' : '就绪' }}</div>
+        </div>
+        <div class="bar" :class="{loading, err: !!loadErr}" v-if="loading || loadErr" style="margin:2px 4px 8px"><i :style="{width: loadPct+'%'}"></i></div>
+        <div class="librow" @click="openLib('wr')">
+          <span class="dot" :class="{warn: wrState==='loading', err: wrState==='error'}"></span>
+          <div class="col">
+            <div class="tt">微容 MLCC</div>
+            <div class="ss">{{ wrSource.type==='imported' ? '已导入库 · ' : '内置库 · ' }}{{ wrSource.name }} · {{ wrCount ? wrCount.toLocaleString()+' 条' : '—' }}</div>
+          </div>
+          <div class="badge" :class="wrState==='ready' ? 'b-ok' : wrState==='loading' ? 'b-none' : 'b-fail'">{{ wrState==='ready' ? '就绪' : wrState==='loading' ? '加载中' : '失败' }}</div>
+        </div>
+        <div class="librow" @click="openLib('qm')">
+          <span class="dot" :class="{warn: qmState==='loading'}" :style="qmState==='idle' ? 'background:#C6D0DC' : ''"></span>
+          <div class="col">
+            <div class="tt">强茂 MOSFET</div>
+            <div class="ss">{{ qmSource.type==='online' ? '在线更新库 · ' : '内置库 · ' }}{{ qmSource.name }} · {{ qmCount ? qmCount+' 条' : '—' }}</div>
+          </div>
+          <button v-if="qmState==='idle' || qmState==='error'" class="loadbtn" @click.stop="ensureQm">{{ qmState==='error' ? '重试' : '加载' }}</button>
+          <div v-else class="badge" :class="qmState==='ready' ? 'b-ok' : qmState==='loading' ? 'b-none' : 'b-fail'">{{ qmState==='ready' ? '就绪' : qmState==='loading' ? '加载中' : '失败' }}</div>
+        </div>
+      </div>
+      <div class="cards">
+        <button class="card" @click="go('filter')" :class="{}">
+          <div class="icon blue">∝</div>
+          <div><div class="tt">微容 viiyong</div><div class="ss">BOM 匹配 · 型号筛选 · {{ wrCount ? wrCount.toLocaleString()+' 条' : '库加载中' }}</div></div>
+          <div class="arr">›</div>
+        </button>
+        <button class="card" @click="go('qm')">
+          <div class="icon indigo">≡</div>
+          <div><div class="tt">强茂 PANJIT</div><div class="ss">MOSFET 型号查询 · {{ qmState==='ready' ? qmCount+' 条' : qmState==='loading' ? '库加载中…' : '库未加载（进入自动加载）' }}</div></div>
+          <div class="arr">›</div>
+        </button>
+        <button class="card" @click="go('dayi')">
+          <div class="icon green">≈</div>
+          <div><div class="tt">大毅 TA-I</div><div class="ss">电阻型号换算 · 六品牌互转</div></div>
+          <div class="arr">›</div>
+        </button>
+      </div>
+      <div class="sec"><div class="t">最近使用</div><div class="all" @click="clearRecent">清空</div></div>
+      <div class="recent" v-if="recent.length">
+        <div class="row" v-for="(r,i) in recent" :key="i" @click="go(r.view)">
+          <div class="ic">{{ r.icon }}</div>
+          <div><div class="tt">{{ r.title }}</div><div class="ss">{{ r.sub }} · {{ r.ago }}</div></div>
+        </div>
+      </div>
+      <div class="empty" v-else>暂无记录</div>
+    </template>
+
+    <!-- ===== BOM 匹配（2026-12-22 对齐桌面 exe：文件/粘贴双模式 + 列名/系列/容差 + 9 卡统计 + 系列分组结果 + sheet 标签 + 导出 Excel） ===== -->
+    <template v-if="view==='bom'">
+      <div class="top"><button class="back" @click="go('home')">‹</button><div class="h1 small">BOM 匹配</div><div class="brandtag" v-if="wrCount">{{ wrCount.toLocaleString() }} 条库</div></div>
+      <div class="panel">
+        <div class="cap">匹配输入</div>
+        <div class="seg mini" style="width:160px">
+          <button :class="{on: bomInputMode==='file'}" @click="bomInputMode='file'">选择文件</button>
+          <button :class="{on: bomInputMode==='paste'}" @click="bomInputMode='paste'">粘贴文本</button>
+        </div>
+        <template v-if="bomInputMode==='file'">
+          <input ref="bomFile" type="file" accept=".xlsx,.xls,.csv" style="display:none" @change="onBomFile">
+          <button class="go" style="margin-top:10px" @click="$refs.bomFile.click()">选择 Excel / CSV 文件</button>
+          <div class="hint" v-if="bomFileName">已选：{{ bomFileName }}</div>
+        </template>
+        <template v-else>
+          <textarea style="margin-top:10px" v-model="bomText" placeholder="贴片电容 0402 X7R 100nF 50V ±10%&#10;MLCC 0603 X5R 10uF 25V&#10;电容 22UF/16V 封装1206±20% X7R"></textarea>
+          <div class="hint">每行一条物料描述，例：贴片电容 0402 X7R 100nF 50V ±10%</div>
+        </template>
+        <div class="ft" style="margin-top:12px">规格描述列名（文件模式生效，支持自定义）</div>
+        <div class="frow">
+          <input v-model="bomDescCol" placeholder="物料描述">
+          <button class="go mini" @click="bomDescCol='物料描述'">默认</button>
+        </div>
+        <div class="hint">找不到该列名时自动回退：物料描述/规格型号/PLMTITLE/Description 等</div>
+        <div class="ft" style="margin-top:12px">匹配系列（可多选，已选 {{ bomSeries.length }} 个）</div>
+        <chip-select v-model="bomSeries" :options="ffSeriesOpts"></chip-select>
+        <div class="warnline" v-if="!bomSeries.length">未选择任何系列，将匹配全部产品</div>
+        <div class="ft" style="margin-top:12px">容量容差范围</div>
+        <div class="frow">
+          <input v-model.number="bomFuzzy" inputmode="decimal" placeholder="5">
+          <span class="unitfix">% 内匹配</span>
+        </div>
+        <button class="go" style="margin-top:14px" @click="runBom" :disabled="!indexReady || !bomHasInput || bomMatching">{{ bomMatching ? '匹配中…' : '开始匹配' }}{{ indexReady ? '' : '（库加载中…）' }}</button>
+      </div>
+
+      <template v-if="bomDone">
+        <div class="stats g3">
+          <div class="stat"><div class="n">{{ bomStats.total }}</div><div class="l">数据行</div></div>
+          <div class="stat"><div class="n c-green">{{ bomStats.parsed }}</div><div class="l">成功解析</div></div>
+          <div class="stat"><div class="n c-red">{{ bomStats.unparse }}</div><div class="l">未解析</div></div>
+          <div class="stat"><div class="n c-gray">{{ bomStats.empty }}</div><div class="l">空描述</div></div>
+          <div class="stat"><div class="n c-gray">{{ bomStats.duplicate }}</div><div class="l">重复物料</div></div>
+          <div class="stat"><div class="n c-green">{{ bomStats.exact }}</div><div class="l">精确匹配</div></div>
+          <div class="stat"><div class="n c-blue">{{ bomStats.ignoreDev }}</div><div class="l">忽略偏差</div></div>
+          <div class="stat"><div class="n c-orange">{{ bomStats.fuzzy }}</div><div class="l">容差匹配</div></div>
+          <div class="stat"><div class="n c-gray">{{ bomStats.noMatch }}</div><div class="l">暂无匹配</div></div>
+        </div>
+        <!-- 统一列筛选（对齐桌面表头列筛选）：状态/匹配数量/动态系列列（多型号任一命中语义）；:key 随 sheet 重建，防切到跳过 sheet 时残留上一 sheet 过滤结果（2026-12-22 修 P1-2） -->
+        <colfilter v-if="bomResults.length" :key="bomSheetIdx" :rows="bomResults" :cols="bomCols" :search-fn="bomSearch" @filtered="bomCf = $event"></colfilter>
+        <status-chips v-model="bomFilter" :total="bomResults.length" :options="bomStatusChips"></status-chips>
+        <!-- sheet 切换标签（多 sheet 时显示，对齐桌面） -->
+        <div class="sheet-tabs" v-if="bomSheets.length > 1">
+          <button v-for="(s,i) in bomSheets" :key="i" class="sheet-tab" :class="{active: i===bomSheetIdx, skipped: s.skipped}" @click="switchBomSheet(i)">
+            {{ s.name }}{{ s.skipped ? '（跳过）' : '（' + s.stats.total + ' 行）' }}
+          </button>
+        </div>
+        <div class="empty" v-if="currentBomSheet && currentBomSheet.skipped">该 sheet 未找到规格列：{{ currentBomSheet.reason }}</div>
+        <div class="results">
+          <div class="rcard" v-for="(r, idx) in bomVisibleRows" :key="idx">
+            <div class="top1"><div class="desc">{{ r.desc || '(空描述)' }}</div><div class="badge" :class="badgeCls(r.status)">{{ r.status }}</div></div>
+            <div class="meta" v-if="r.matchCount > 0"><span class="pill b">匹配 {{ r.matchCount }}</span></div>
+            <div class="inner" v-for="L in bomLetters" :key="L">
+              <template v-if="r['letter_' + L]">
+                <span class="pill b" style="flex-shrink:0">{{ L }}系列</span>
+                <span class="model matchnames">{{ r['letter_' + L] }}</span>
+              </template>
+            </div>
+            <div class="inner" v-if="r.matchCount === 0 && r.status !== '未解析' && r.status !== '空描述'"><div class="failmsg">暂无匹配型号，可联系原厂或放宽介质维度</div></div>
+            <div class="inner" v-if="r.specsList && r.specsList.length"><button class="specbtn" @click="openBomSpecs(r)">规格书{{ r.specsList.length > 1 ? '×' + r.specsList.length : '' }}</button></div>
+          </div>
+        </div>
+        <div class="empty" v-if="bomRowsTruncated">仅显示前 {{ bomVisibleRows.length }} 条，请缩小筛选范围</div>
+        <div class="actions">
+          <button @click="redoBom">重新输入</button>
+          <button class="primary" @click="exportBomExcel">↓ 导出 Excel</button>
+        </div>
+      </template>
+      <!-- 多规格书选择弹层（对齐桌面 popover） -->
+      <template v-if="bomSpecRow">
+        <div class="mask" @click="bomSpecRow=null"></div>
+        <div class="sheet">
+          <div class="hd"><div class="t">选择规格书</div><button class="x" @click="bomSpecRow=null">✕</button></div>
+          <div class="kv">
+            <div class="it" v-for="(sp,idx) in bomSpecRow.specsList" :key="idx" style="cursor:pointer" @click="openSpecUrl(sp.FileUrl); bomSpecRow=null">
+              <div class="k">{{ idx + 1 }}</div><div class="v">{{ sp.Title || ('规格书 ' + (idx + 1)) }}</div>
+            </div>
+          </div>
+        </div>
+      </template>
+    </template>
+
+    <!-- ===== 型号筛选（桌面 filter-core.js 同源链路：单型号筛选表单 / 多型号顺序匹配） ===== -->
+    <template v-if="view==='filter'">
+      <div class="top"><button class="back" @click="go('home')">‹</button><div class="h1 small">型号筛选</div><div class="brandtag">微容 MLCC</div></div>
+      <div class="seg">
+        <button :class="{on: ffMode==='single'}" @click="ffSetMode('single')">单型号</button>
+        <button :class="{on: ffMode==='multi'}" @click="ffSetMode('multi')">多型号</button>
+      </div>
+
+      <!-- 单型号：输入 → 解析回填 → 筛选表单 → 查询（对齐桌面单型号态） -->
+      <template v-if="ffMode==='single'">
+        <div class="panel">
+          <div class="cap">型号 / 他牌型号 / 规格描述</div>
+          <div class="finput">
+            <input v-model="ffInput" placeholder="如 T106K1206X7T100N2P" @keyup.enter="ffParse">
+            <button class="go mini" @click="ffParse" :disabled="!ffInput.trim()">解析回填</button>
+          </div>
+          <div class="hint">微容 / 国巨 / 三星 / 村田 / TDK / 太阳诱电等自动解析，回填下方筛选项</div>
+          <div class="parserow" v-if="ffParseText"><span class="ptext">{{ ffParseText }}</span><button class="pcopy" @click="copyText(ffParseText, '已复制解析结果')">复制</button></div>
+        </div>
+        <div class="fsec"><div class="ft">系列</div>
+          <chip-select v-model="ffForm.series" :options="ffSeriesOpts"></chip-select>
+        </div>
+        <div class="fsec"><div class="ft">尺寸</div>
+          <chip-select v-model="ffForm.sizes" :options="ffSizeOpts"></chip-select>
+        </div>
+        <div class="fsec"><div class="ft">介质</div>
+          <chip-select v-model="ffForm.temps" :options="ffTempOpts"></chip-select>
+        </div>
+        <div class="fsec"><div class="ft">偏差</div>
+          <chip-select v-model="ffForm.deviations" :options="ffDevOpts"></chip-select>
+        </div>
+        <div class="fsec">
+          <div class="ftrow"><div class="ft">容量</div>
+            <div class="seg mini"><button :class="{on: ffForm.capacityMode!=='range'}" @click="ffForm.capacityMode='exact'">精确</button><button :class="{on: ffForm.capacityMode==='range'}" @click="ffForm.capacityMode='range'">范围</button></div>
+          </div>
+          <div class="frow" v-if="ffForm.capacityMode!=='range'">
+            <input v-model="ffForm.capacityValue" inputmode="decimal" placeholder="输入数值">
+            <select v-model="ffForm.capacityUnit"><option>pF</option><option>nF</option><option>uF</option></select>
+          </div>
+          <template v-else>
+            <div class="frow"><input v-model="ffForm.capacityFrom" inputmode="decimal" placeholder="from（含）"><select v-model="ffForm.capacityUnit"><option>pF</option><option>nF</option><option>uF</option></select></div>
+            <div class="frow"><input v-model="ffForm.capacityTo" inputmode="decimal" placeholder="to（含）"><select v-model="ffForm.capacityToUnit"><option>pF</option><option>nF</option><option>uF</option></select></div>
+          </template>
+        </div>
+        <div class="fsec">
+          <div class="ftrow"><div class="ft">电压</div>
+            <div class="seg mini"><button :class="{on: ffForm.voltageMode!=='range'}" @click="ffForm.voltageMode='exact'">精确</button><button :class="{on: ffForm.voltageMode==='range'}" @click="ffForm.voltageMode='range'">范围</button></div>
+          </div>
+          <div class="frow" v-if="ffForm.voltageMode!=='range'"><input v-model="ffForm.voltageValue" inputmode="decimal" placeholder="输入数值"><span class="unitfix">V</span></div>
+          <template v-else>
+            <div class="frow"><input v-model="ffForm.voltageFrom" inputmode="decimal" placeholder="from（含）"><span class="unitfix">V</span></div>
+            <div class="frow"><input v-model="ffForm.voltageTo" inputmode="decimal" placeholder="to（含）"><span class="unitfix">V</span></div>
+          </template>
+        </div>
+        <div class="fsec"><div class="ft">特性</div>
+          <div class="fchips">
+            <chip-select bare v-model="ffForm.rf" label="射频 RF"></chip-select>
+            <chip-select bare v-model="ffForm.highPower" label="高功率"></chip-select>
+            <chip-select bare v-model="ffForm.softTerminal" label="软端子"></chip-select>
+          </div>
+        </div>
+        <div style="height:64px"></div>
+        <div class="ffbar">
+          <button class="ghost" @click="ffReset">重置</button>
+          <button class="go" @click="ffQuery" :disabled="!indexReady">查询{{ indexReady ? '' : '（库加载中…）' }}</button>
+        </div>
+      </template>
+
+      <!-- 多型号：textarea + 匹配系列 + 仅本型号（对齐桌面多型号态） -->
+      <template v-if="ffMode==='multi'">
+        <div class="panel">
+          <div class="cap">批量输入 · 每行一个</div>
+          <textarea v-model="ffMultiText" placeholder="T106K1206X7T100N2P&#10;CCAP,560pF,±10%,50V,X7R,SMD0402"></textarea>
+          <div class="hint">产品型号或规格描述（如 CCAP,560pF,±10%,50V,X7R,SMD0402），最多 200 行</div>
+          <div class="ft" style="margin-top:12px">匹配系列（可多选，已选 {{ ffMultiSeries.length }} 个）</div>
+          <chip-select :value="ffMultiSeries" @input="ffMultiSeriesInput" :options="ffSeriesOpts"></chip-select>
+          <label class="fcheck"><input type="checkbox" v-model="ffMultiExactOnly" @change="ffExactOnlyPicked"> 仅本型号（只精确匹配输入型号本身）</label>
+          <!-- 2026-12-22 钦定互斥：勾系列清「仅本型号」，勾「仅本型号」清系列（逻辑在 ffMultiSeriesInput / ffExactOnlyPicked） -->
+          <div class="warnline" v-if="!ffMultiSeries.length && !ffMultiExactOnly">未选择任何系列，将匹配全部产品</div>
+        </div>
+        <div style="height:64px"></div>
+        <div class="ffbar">
+          <button class="go" @click="ffMultiRun" :disabled="!indexReady || !ffMultiText.trim()">开始匹配{{ indexReady ? '' : '（库加载中…）' }}</button>
+        </div>
+      </template>
+
+      <!-- 统计 -->
+      <div class="stats2" v-if="ffMode==='single' && ffDone">
+        <div class="stat"><div class="n">{{ ffResults.length }}</div><div class="l">匹配产品数</div></div>
+      </div>
+      <div class="stats" v-if="ffMode==='multi' && ffMultiStats">
+        <div class="stat"><div class="n">{{ ffMultiStats.totalInputs }}</div><div class="l">输入型号</div></div>
+        <div class="stat"><div class="n c-green">{{ ffMultiStats.matchedInputs }}</div><div class="l">已匹配</div></div>
+        <div class="stat"><div class="n c-red">{{ ffMultiStats.unmatchedInputs }}</div><div class="l">未匹配</div></div>
+        <div class="stat"><div class="n c-primary">{{ ffMultiStats.productCount }}</div><div class="l">产品数</div></div>
+      </div>
+      <div class="warnline" style="margin-top:8px" v-if="ffMultiTruncated">输入超 200 行，已截断前 200 行</div>
+
+      <!-- 结果列表 + 选择条（勾选 / 全选 / 反选 / 批量规格书，对齐桌面勾选下载） -->
+      <template v-if="(ffMode==='single' && ffDone) || (ffMode==='multi' && ffMultiStats)">
+        <div class="selbar" v-if="ffVisibleRows.length">
+          <button class="mini2" @click="ffSelectAll">{{ ffAllSelected ? '取消全选' : '全选' }}</button>
+          <button class="mini2" @click="ffInvertSel">反选</button>
+          <span class="seln">已选 {{ ffSelCount }}</span>
+          <!-- 复制详细信息（与电脑端模板引擎同源 copy-format-core.js；复制勾选行，格式/预设与电脑端一致） -->
+          <button class="mini2 ffCopyDetail" @click="ffCopyDetail" :disabled="!ffSelCount">复制详细信息（{{ ffCopyLastPreset.name }}）</button>
+          <button class="mini2 ffCopyFmtBtn" @click="ffCopyMenuOpen=!ffCopyMenuOpen" :disabled="!ffSelCount">格式 ▾</button>
+          <button class="mini2 primary2" @click="ffDownloadSelected" :disabled="ffDownloading">{{ ffDownloading ? '下载中…' : '↓ 规格书' }}</button>
+        </div>
+        <div class="copyfmt-menu" v-if="ffCopyMenuOpen && ffSelCount">
+          <button class="ffCopyFmtItem" v-for="p in ffCopyPresets" :key="p.id" @click="ffCopyWithCfg(p.id)">{{ p.name }}<span class="ex">{{ p.example }}</span></button>
+        </div>
+        <!-- 2026-12-22 统一列筛选组件（五页共用）：基准配置 = 型号筛选 8 列 -->
+        <colfilter :rows="ffBaseRows" :cols="ffFilterCols" :search-fn="ffSearchText" @filtered="cfFilteredRows = $event"></colfilter>
+        <div class="results">
+          <div class="rcard" v-for="(r, idx) in ffVisibleRows" :key="idx">
+            <div class="top1">
+              <label class="rcheck"><input type="checkbox" v-model="r._sel"></label>
+              <div style="min-width:0;flex:1">
+                <div class="desc" v-if="r.inputName && r.inputName !== r.productName">{{ r.inputName }}</div>
+                <div class="model" v-if="r.productName">{{ r.productName }}</div>
+              </div>
+              <button class="specbtn" v-if="r.specs && r.specs.length" @click="ffOpenSpec(r)">规格书</button>
+            </div>
+            <div class="meta" v-if="r.productName"><span class="pill b">{{ r.series }}</span><span class="pill" v-if="r.size">{{ r.size }}</span><span class="pill" v-if="r.capacity">{{ r.capacity }}</span><span class="pill" v-if="r.capacityDeviation">{{ r.capacityDeviation }}</span><span class="pill" v-if="r.voltage">{{ r.voltage }}V</span><span class="pill" v-if="r.tempCharacteristics">{{ r.tempCharacteristics }}</span></div>
+            <div class="meta feat" v-if="r.features">特点：{{ r.features }}</div>
+            <div class="inner" v-if="r.unmatched"><div class="failmsg">暂无匹配（精确 / 模糊 / 规格均未命中）</div></div>
+          </div>
+        </div>
+        <div class="empty" v-if="ffRowsTruncated">仅显示前 {{ ffVisibleRows.length }} 条，请增加筛选条件缩小范围</div>
+        <div class="empty" v-if="!ffVisibleRows.length">无匹配产品，请放宽筛选条件</div>
+      </template>
+    </template>
+
+    <!-- ===== 大毅换算 ===== -->
+    <template v-if="view==='dayi'">
+      <div class="top"><button class="back" @click="go('home')">‹</button><div class="h1 small">大毅电阻换算</div><div class="brandtag">大毅</div></div>
+      <div class="panel" v-if="!dyDone">
+        <div class="cap">换算输入 · 多型号</div>
+        <div class="hint">国巨 / 兴亚 / 罗姆 / 威世 / 普森美 / 大毅，每行一个</div>
+        <textarea v-model="dyText" placeholder="APSRP25M4F0M30&#10;AC0402JR-071K8L&#10;RMCF0603FT10K0"></textarea>
+        <button class="go green" @click="runDayi" :disabled="!dyText.trim()">开始换算</button>
+      </div>
+      <template v-if="dyDone">
+        <!-- 2026-12-22 统一列筛选组件：列=状态/来源品牌/尺寸/容差/阻值 -->
+        <colfilter v-if="dyResults.length" :rows="dyResults" :cols="dyCols" :search-fn="dySearch" @filtered="dyCf = $event"></colfilter>
+        <status-chips v-model="dyFilter" :total="dyResults.length" :options="dyStatusChips"></status-chips>
+        <div class="results">
+          <div class="rcard" v-for="(r,i) in filteredDy" :key="i">
+            <div class="top1"><div class="desc" style="font-family:ui-monospace,Consolas,monospace">{{ r.input }}</div>
+              <div class="badge" :class="r.ok?'b-ok':'b-fail'">{{ r.ok?'成功':'未识别' }}</div></div>
+            <div class="meta" v-if="r.ok">来源：<b>{{ brandCn(r.brand) }}</b> · <b>{{ r.size }}</b> · {{ r.tol }} · <b>{{ r.res }}</b><template v-if="r.power"> · 额定 <b>{{ r.power }}</b></template><template v-if="r.warn"> · ⚠ {{ r.warn }}</template></div>
+            <div class="inner" v-if="r.ok"><span class="model"><span class="arrow">→</span>{{ r.dayi }}</span></div>
+            <div class="inner" v-else><div class="failmsg">未识别：{{ r.reason }}</div></div>
+          </div>
+        </div>
+        <div class="actions">
+          <button @click="copyDy">复制结果</button>
+          <button class="green" @click="exportDy">↓ 导出 CSV</button>
+        </div>
+      </template>
+    </template>
+
+    <!-- ===== 强茂 MOSFET ===== -->
+    <template v-if="view==='qm'">
+      <div class="top"><button class="back" @click="go('home')">‹</button><div class="h1 small">强茂 MOSFET 查询</div><div class="brandtag">强茂</div></div>
+      <!-- 2026-12-22 统一列筛选组件：原搜索框并入（列=封装/VDS/ID/结构） -->
+      <colfilter v-if="qmCount" :rows="qmData.list" :cols="qmCols" :search-fn="qmSearch" @filtered="qmCf = $event"></colfilter>
+      <div class="plist">
+        <div class="prow" v-for="p in qmList" :key="p.partNumber" @click="qmDetail=p">
+          <div class="n">{{ p.partNumber }}</div>
+          <div class="m"><span class="pill">{{ p.package }}</span><span class="pill" v-if="p.vds">{{ p.vds }}V</span><span class="pill" v-if="p.id">{{ p.id }}A</span><span class="pill" v-if="p.rdsOn_10V">RDS(on) {{ p.rdsOn_10V }}mΩ</span><span class="pill" v-if="p.config">{{ p.config }}</span></div>
+        </div>
+        <div class="empty" v-if="!qmList.length">{{ qmCount ? '无匹配结果' : '强茂库加载中…' }}</div>
+        <div class="empty" v-if="qmList.length>=200">仅显示前 200 条，请输入关键字缩小范围</div>
+      </div>
+      <template v-if="qmDetail">
+        <div class="mask" @click="qmDetail=null"></div>
+        <div class="sheet">
+          <div class="hd"><div class="t">{{ qmDetail.partNumber }}</div><button class="x" @click="qmDetail=null">✕</button></div>
+          <div class="kv">
+            <div class="it"><div class="k">封装</div><div class="v">{{ qmDetail.package||'—' }}</div></div>
+            <div class="it"><div class="k">状态</div><div class="v">{{ qmDetail.productStatus||'—' }}</div></div>
+            <div class="it"><div class="k">VDS (V)</div><div class="v">{{ qmDetail.vds||'—' }}</div></div>
+            <div class="it"><div class="k">VGS (V)</div><div class="v">{{ qmDetail.vgs||'—' }}</div></div>
+            <div class="it"><div class="k">ID (A)</div><div class="v">{{ qmDetail.id||'—' }}</div></div>
+            <div class="it"><div class="k">结构</div><div class="v">{{ qmDetail.config||'—' }}</div></div>
+            <div class="it" v-for="f in qmRdsFields" :key="f.k"><div class="k">RDS(on) @{{ f.k }} (mΩ)</div><div class="v">{{ qmDetail[f.v]||'—' }}</div></div>
+            <div class="it"><div class="k">Ciss (pF)</div><div class="v">{{ qmDetail.ciss||'—' }}</div></div>
+            <div class="it"><div class="k">VGS(th) (V)</div><div class="v">{{ qmDetail.vgsTh||'—' }}</div></div>
+            <div class="it"><div class="k">Qg @10V (nC)</div><div class="v">{{ qmDetail.qg_10V||'—' }}</div></div>
+            <div class="it" v-if="qmDetail.qg_4_5V"><div class="k">Qg @4.5V (nC)</div><div class="v">{{ qmDetail.qg_4_5V }}</div></div>
+            <div class="it" v-if="qmDetail.aecQ101"><div class="k">AEC-Q101</div><div class="v">{{ qmDetail.aecQ101 }}</div></div>
+          </div>
+        </div>
+      </template>
+    </template>
+
+    <!-- ===== 产品库浏览 ===== -->
+    <template v-if="view==='lib'">
+      <div class="top"><button class="back" @click="go('home')">‹</button><div class="h1 small">产品库</div><div class="brandtag">{{ libBrand==='wr' ? '微容 '+ (wrCount? wrCount.toLocaleString():'…') +' 条' : '强茂 '+ (qmCount||'…') +' 条' }}</div></div>
+      <div class="chips">
+        <button class="chip" :class="{on: libBrand==='wr'}" @click="libBrand='wr'">微容 MLCC</button>
+        <button class="chip" :class="{on: libBrand==='qm'}" @click="openLib('qm')">强茂 MOSFET</button>
+      </div>
+      <!-- 2026-12-22 统一列筛选组件：原搜索框并入，列随品牌切换（colsSig 变化组件自动重置） -->
+      <colfilter v-if="libRowsAll.length" :rows="libRowsAll" :cols="libCols" :search-fn="libSearch" @filtered="libCf = $event"></colfilter>
+      <div class="plist">
+        <template v-if="libBrand==='wr'">
+          <div class="prow" v-for="p in libList" :key="p.productName">
+            <div class="n">{{ p.productName }}</div>
+            <div class="m"><span class="pill" v-if="p.size">{{ p.size }}</span><span class="pill" v-if="p.capacity">{{ p.capacity }}</span><span class="pill" v-if="p.voltage">{{ p.voltage }}</span><span class="pill" v-if="p.tempCharacteristics">{{ p.tempCharacteristics }}</span><span class="pill" v-if="p.application">{{ p.application }}</span></div>
+          </div>
+        </template>
+        <template v-else>
+          <div class="prow" v-for="p in libList" :key="p.partNumber" @click="qmDetail=p">
+            <div class="n">{{ p.partNumber }}</div>
+            <div class="m"><span class="pill">{{ p.package }}</span><span class="pill" v-if="p.vds">{{ p.vds }}V</span><span class="pill" v-if="p.id">{{ p.id }}A</span></div>
+          </div>
+        </template>
+        <div class="empty" v-if="!libList.length">{{ libRowsAll.length ? '无匹配结果' : '加载中…' }}</div>
+        <div class="empty" v-if="libList.length>=200">仅显示前 200 条，请输入关键字缩小范围</div>
+      </div>
+      <template v-if="qmDetail && libBrand==='qm'">
+        <div class="mask" @click="qmDetail=null"></div>
+        <div class="sheet">
+          <div class="hd"><div class="t">{{ qmDetail.partNumber }}</div><button class="x" @click="qmDetail=null">✕</button></div>
+          <div class="kv">
+            <div class="it"><div class="k">封装</div><div class="v">{{ qmDetail.package||'—' }}</div></div>
+            <div class="it"><div class="k">VDS (V)</div><div class="v">{{ qmDetail.vds||'—' }}</div></div>
+            <div class="it"><div class="k">ID (A)</div><div class="v">{{ qmDetail.id||'—' }}</div></div>
+            <div class="it"><div class="k">RDS(on) @10V</div><div class="v">{{ qmDetail.rdsOn_10V||'—' }}</div></div>
+          </div>
+        </div>
+      </template>
+    </template>
+    <!-- ===== 命名规则 ===== -->
+    <template v-if="view==='naming'">
+      <div class="top"><button class="back" @click="go('home')">‹</button><div class="h1 small">命名规则</div><div class="brandtag">图库</div></div>
+      <div class="chips">
+        <button class="chip" :class="{on: namingTab==='viiyong'}" @click="namingTab='viiyong'">微容</button>
+        <button class="chip" :class="{on: namingTab==='murata'}" @click="namingTab='murata'">村田</button>
+        <button v-for="t in customTabs" :key="t.id" class="chip" :class="{on: namingTab===t.id}" @click="namingTab=t.id">{{ t.name }}</button>
+        <button class="chip" :class="{on: namingTab==='__add__'}" @click="$refs.namingFile.click()">＋ 导入</button>
+      </div>
+      <input ref="namingFile" type="file" accept="image/*,application/pdf" multiple style="display:none" @change="onNamingFiles">
+      <div v-if="namingTab==='viiyong'">
+        <img class="nimg" v-for="n in 3" :key="n" :src="'assets/rules/'+n+'.png'" :alt="'微容命名规则 '+n" loading="lazy">
+      </div>
+      <div v-else-if="namingTab==='murata'">
+        <img class="nimg" v-for="n in 4" :key="n" :src="'assets/rules/murata_0'+n+'.png'" :alt="'村田命名规则 '+n" loading="lazy">
+      </div>
+      <template v-else-if="currentCustom">
+        <div class="panel" style="display:flex;align-items:center;gap:10px;padding:12px 16px;">
+          <div class="cap">{{ currentCustom.name }}</div>
+          <button class="del-tab" @click="delCustom(currentCustom)">删除此页签</button>
+        </div>
+        <div v-if="currentCustom.type==='img'">
+          <img class="nimg" :src="currentCustom.url" :alt="currentCustom.name">
+        </div>
+        <template v-else>
+          <div class="panel">
+            <div class="hint">PDF 内嵌预览；若当前 WebView 不支持，点下方按钮新窗口打开</div>
+            <button class="go" @click="openPdf(currentCustom)">新窗口打开 PDF</button>
+          </div>
+          <iframe class="pdf-frame" :src="currentCustom.url" :title="currentCustom.name"></iframe>
+        </template>
+      </template>
+      <div class="empty" v-else>选择上方页签，或「＋ 导入」添加图片 / PDF 规则图</div>
+    </template>
+
+    <!-- ===== 产品库管理 ===== -->
+    <template v-if="view==='libmgmt'">
+      <div class="top"><button class="back" @click="go('home')">‹</button><div class="h1 small">产品库管理</div></div>
+
+      <div class="hsec">当前使用产品库</div>
+      <div class="libmod">
+        <div class="librow" @click="openLib('wr')">
+          <span class="dot" :class="{warn: wrState==='loading', err: wrState==='error'}"></span>
+          <div class="col">
+            <div class="tt">微容 MLCC</div>
+            <div class="ss">{{ wrSource.type==='imported' ? '已导入库 · ' : '内置库 · ' }}{{ wrSource.name }} · {{ wrCount ? wrCount.toLocaleString()+' 条' : '—' }}</div>
+          </div>
+          <div class="badge" :class="wrState==='ready' ? 'b-ok' : wrState==='loading' ? 'b-none' : 'b-fail'">{{ wrState==='ready' ? '就绪' : wrState==='loading' ? '加载中' : '失败' }}</div>
+        </div>
+        <div class="librow">
+          <span class="dot" :class="{warn: qmState==='loading'}" :style="qmState==='idle' ? 'background:#C6D0DC' : ''"></span>
+          <div class="col">
+            <div class="tt">强茂 MOSFET</div>
+            <div class="ss">{{ qmSource.type==='online' ? '在线更新库 · ' : '内置库 · ' }}{{ qmSource.name }} · {{ qmCount ? qmCount+' 条' : '—' }}</div>
+          </div>
+          <button v-if="qmState==='idle' || qmState==='error'" class="loadbtn" @click="ensureQm">{{ qmState==='error' ? '重试' : '加载' }}</button>
+          <div v-else class="badge" :class="qmState==='ready' ? 'b-ok' : qmState==='loading' ? 'b-none' : 'b-fail'">{{ qmState==='ready' ? '就绪' : qmState==='loading' ? '加载中' : '失败' }}</div>
+        </div>
+        <div class="note" v-if="wrSource.type==='imported'">当前使用<b>已导入库</b>（已持久化，重启后仍生效）。BOM 匹配 / 型号筛选 / 产品库浏览均以导入数据为准。</div>
+        <div class="note" v-else>当前使用<b>内置产品库</b>，可经下方「更换产品库」导入自有 JSON 数据。</div>
+      </div>
+
+      <div class="hsec">联网更新</div>
+      <div class="panel">
+        <div class="hint">从 GitHub Release 资产拉取最新产品库：先查轻量元数据比对版本，有新版才下载；自动校验条数与 SHA-256，全过才替换，失败不影响当前库。弱网自动切换加速镜像。</div>
+        <div class="note" v-if="remoteMeta">远端数据版本 <b>v{{ remoteMeta.dataVersion }}</b>（{{ remoteMeta.date }}）· 微容 {{ remoteMeta.wr.count.toLocaleString() }} 条</div>
+        <!-- 强茂在线更新暂停（2026-12-21）：远端强茂产品库暂无新版、官网无法查询到相关产品数据，仅更新微容；恢复时删除此提示即可 -->
+        <div class="note" v-if="qmUpdatePaused">⚠ 强茂库<b>暂不参与在线更新</b>（远端产品库暂未维护新版，官网亦无法查询相关数据），本次仅更新微容库。</div>
+        <button class="hbtn primary" @click="libUpdateState==='found' ? applyLibUpdate() : checkLibUpdate()"
+          :disabled="['checking','downloading','verifying'].includes(libUpdateState) || importing">
+          {{ libUpdateState==='checking' ? '检查中…' : libUpdateState==='found' ? '下载并更新（' + fmtSize(remoteMeta.wr.size) + '）' : '检查更新' }}</button>
+        <div class="bar" v-if="libUpdateState==='downloading'" style="margin-top:10px"><i :style="{width: libUpdatePct+'%'}"></i></div>
+        <div class="note" v-if="libUpdateState==='verifying'">下载完成，校验数据完整性…</div>
+        <div class="note" v-else-if="libUpdateState==='uptodate'">✅ 当前已是最新数据版本{{ localDataVersion ? '（v' + localDataVersion + '）' : '' }}</div>
+        <div class="liberr" v-if="libUpdateErr">{{ libUpdateErr }}</div>
+      </div>
+
+      <div class="hsec">恢复内置产品库</div>
+      <div class="panel">
+        <div class="hint">删除已导入库，恢复 APK 内置的微容产品库。</div>
+        <button class="hbtn" @click="restoreBuiltin" :disabled="wrSource.type!=='imported' || wrState==='loading'">恢复内置产品库</button>
+      </div>
+
+      <div class="hsec">更换产品库</div>
+      <div class="panel">
+        <div class="hint">支持导入自定义 JSON 产品库文件：导入后自动校验数据结构（须为 {"list":[…]}、条目含 productName），校验通过后立即生效并重建匹配索引，无需重启；校验不通过将被拒绝，不影响当前库。</div>
+        <button class="hbtn primary" @click="$refs.libFile.click()" :disabled="importing || wrState==='loading'">{{ importing ? '校验导入中…' : '选择文件并校验' }}</button>
+        <div class="liberr" v-if="libErr">校验未通过：{{ libErr }}</div>
+      </div>
+      <input ref="libFile" type="file" accept=".json,application/json" style="display:none" @change="onLibFile">
+
+      <div class="hsec">导入历史</div>
+      <div class="recent" v-if="libHistory.length">
+        <div class="row" v-for="h in libHistory" :key="h.id">
+          <div class="ic">▦</div>
+          <div style="min-width:0;flex:1">
+            <div class="tt" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ h.name }}</div>
+            <div class="ss">{{ h.count.toLocaleString() }} 条 · {{ fmtSize(h.size) }} · {{ ago(h.ts) }}</div>
+          </div>
+          <div class="badge b-ok">已保存</div>
+        </div>
+      </div>
+      <div class="empty" v-else>暂无导入记录</div>
+    </template>
+  </div>
+
+  <!-- 底部导航：首页 / 命名规则（匹配子页用返回键 + 底部操作条，对齐设计稿） -->
+  <div class="nav" v-if="view==='home'||view==='naming'">
+    <button :class="{on: view==='home'}" @click="go('home')"><span class="ic">⌂</span>首页</button>
+    <button :class="{on: false}" @click="go('bom')"><span class="ic">▦</span>BOM 匹配</button>
+    <button :class="{on: false}" @click="go('filter')"><span class="ic">⌕</span>型号筛选</button>
+    <button :class="{on: view==='naming'}" @click="go('naming')"><span class="ic">▤</span>命名规则</button>
+  </div>
+</div>
+
+<script>window.module = undefined; /* 2026-12-22 BOM 文件模式：SheetJS 打包 + require shim（matcher-core matchSingleSheet 内 require('xlsx')）。未知模块必须抛错——filter-core getMC() 靠 require('./matcher-core.js') 抛错落回 window.MC 分支 */ window.require = function (m) { if (m === 'xlsx' && window.XLSX) return window.XLSX; throw new Error('module not available: ' + m); };</script>
+<script src="vendor/xlsx.full.min.js"></script>
+<script>window.module = { exports: {} };</script>
+<script src="../matcher-core.js"></script>
+<script>window.MC = window.module.exports;</script>
+<script>window.module = { exports: {} };</script>
+<script src="../matcher-resistor.js"></script>
+<script>window.MR = window.module.exports;</script>
+<script>window.module = { exports: {} };</script>
+<script src="../filter-core.js"></script>
+<script>window.FC = window.module.exports;</script>
+<script>window.module = { exports: {} };</script>
+<script src="../copy-format-core.js"></script>
+<script>window.CFC = window.module.exports;</script>
+<!-- ===== 统一列筛选组件（2026-12-22 五页共用：型号筛选/BOM/大毅/强茂/产品库）=====
+     状态全在组件内，随页面卸载自动重置；rows/cols/searchFn 由父页注入，filtered 事件回传过滤结果 -->
+<script type="text/x-template" id="tpl-colfilter">
+  <div>
+    <div class="cffbar" v-if="rows.length">
+      <span class="cff-badge">列筛选</span>
+      <input class="cff-search" v-model="query" placeholder="搜索结果">
+      <button class="mini2" :class="{primary2: count}" @click="open=!open">筛选{{ count ? '（' + count + ' 条件值）' : '' }}</button>
+      <span class="seln" v-if="count">{{ filtered.length }}/{{ rows.length }} 条</span>
+    </div>
+    <div class="cff" v-if="open">
+      <div class="cff-grid">
+        <div class="cff-combo">
+          <button class="cff-pickbtn" @click="comboToggle" @blur="comboBlur">{{ curColT }}<span class="arr">▼</span></button>
+          <div class="cff-menu" v-if="comboOpen">
+            <button v-for="c in cols" :key="c.k" :class="{cur: c.k===col}" @mousedown.prevent="comboPick(c)">{{ c.t }}</button>
+          </div>
+        </div>
+        <input class="colsearch" v-model="valSearch" placeholder="实时搜索列值">
+      </div>
+      <div class="vallist">
+        <label class="vrow" v-for="v in values" :key="v.k">
+          <input type="checkbox" :checked="isPicked(v.k)" @change="pickToggle(v.k)">
+          <span class="vt">{{ v.t }}</span><span class="vn">({{ v.n }})</span>
+        </label>
+        <div class="cff-custom" v-if="customCandidate" @click="addCustom">＋ 添加为筛选值「{{ customCandidate }}」</div>
+        <div class="empty" v-if="!values.length && !customCandidate">无匹配值</div>
+      </div>
+      <div class="cff-btns">
+        <button class="cff-reset" @click="resetCol">重置</button>
+        <button class="cff-apply" @click="apply">筛选</button>
+      </div>
+    </div>
+  </div>
+</script>
+
+<!-- ===== 多选 chips 选择器组件（2026-12-23 抽取：7 处复用）=====
+     数组模式（传 options）：多选切换，emit 新数组；布尔模式（只传 label）：单开关，emit 布尔。
+     bare = 只渲染 chip 按钮本身（外层容器由父页提供）。class 名与旧版一致保 E2E 兼容 -->
+<script type="text/x-template" id="tpl-chip-select">
+  <div class="fchips" v-if="!bare">
+    <button class="chip" v-for="s in items" :key="String(s.k)" :class="{on: on(s.k)}" @click="toggle(s.k)" :title="s.t">{{ s.k }}</button>
+  </div>
+  <button v-else class="chip" :class="{on: on(items[0].k)}" @click="toggle(items[0].k)">{{ items[0].t }}</button>
+</script>
+
+<!-- ===== 状态 chips 组件（2026-12-23 抽取：BOM/大毅二层过滤共用）=====
+     自带「全部 N」chip；options = [{t, cls?, n}]（不含「全部」）；value 走 v-model -->
+<script type="text/x-template" id="tpl-status-chips">
+  <div class="chips">
+    <button class="chip" :class="{on: value==='全部'}" @click="pick('全部')">全部 {{ total }}</button>
+    <button v-for="s in options" :key="s.t" class="chip" :class="[s.cls, {on: value===s.t}]" @click="pick(s.t)">{{ s.t }} {{ s.n }}</button>
+  </div>
+</script>
+
+<script src="vendor/vue.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
