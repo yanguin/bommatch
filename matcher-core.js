@@ -2096,6 +2096,8 @@ function matchSingleSheet(ws, sheetName, index, options) {
   const rows = XLSX.utils.sheet_to_json(ws, { header: 1, blankrows: true, defval: null });
 
   // 定位表头行（使用自定义列名）
+  // 2026-12-22 修 P3-12：首命中即收针——原实现取 20 行内最后一个含列名单元格，
+  // 数据区若出现「物料描述」字样会把 descCol 指到数据行
   let headerIdx = -1;
   let descCol = -1;
   for (let i = 0; i < Math.min(20, rows.length); i++) {
@@ -2103,8 +2105,10 @@ function matchSingleSheet(ws, sheetName, index, options) {
       if (typeof rows[i][j] === 'string' && rows[i][j].includes(descColumnName)) {
         headerIdx = i;
         descCol = j;
+        break;
       }
     }
+    if (headerIdx >= 0) break;
   }
 
   if (headerIdx < 0) {
@@ -2121,6 +2125,7 @@ function matchSingleSheet(ws, sheetName, index, options) {
         if (fallbacks.some((fn) => lower === fn.toLowerCase() || lower.includes(fn.toLowerCase()))) {
           headerIdx = i;
           descCol = j;
+          break;
         }
       }
     }
@@ -2140,7 +2145,12 @@ function matchSingleSheet(ws, sheetName, index, options) {
     };
   }
 
-  const origWidth = Math.max(...rows.map((r) => (r ? r.length : 0)));
+  // 2026-12-22 修 P3-11：超大 sheet（数万行级）时 Math.max(...rows.map(...)) 展开有栈溢出风险，改 reduce 循环
+  let origWidth = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const w = rows[i] ? rows[i].length : 0;
+    if (w > origWidth) origWidth = w;
+  }
   const results = [];
   const letterSet = new Set();
   let nParsed = 0, nExact = 0, nIgnoreDev = 0, nFuzzy = 0, nNoMatch = 0, nUnparse = 0, nEmpty = 0, nDuplicate = 0;
@@ -2330,4 +2340,4 @@ function detectBrand(name) {
   return null;
 }
 
-module.exports = { runMatch, parseDesc, parseDescLoose, buildIndex, matchSpec, getSeries, parseProductName, parseOtherBrandMlcc, detectBrand };
+module.exports = { runMatch, parseDesc, parseDescLoose, buildIndex, matchSpec, getSeries, parseProductName, parseOtherBrandMlcc, detectBrand, matchSingleSheet };
