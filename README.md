@@ -1,6 +1,18 @@
 # BOM型号匹配工具
 
-基于 Electron + Vue.js 的桌面应用，支持 wr MLCC / qm MOSFET 产品型号匹配筛选，以及 dayi（大毅）电阻型号换算。
+## 项目简介
+
+面向电子元器件 BOM 的国产替代料匹配工具：把「他牌型号 / 物料描述」解析为规格参数，再换算成可替代的国产料号。当前版本 `v1.4.7-alpha.3`（见 `package.json`）。
+
+| 维度 | 说明 |
+|---|---|
+| 技术栈 | Electron 28 · Vue 2.7.14 · Element UI 2.15.14 · xlsx 0.20.3 · electron-updater 6.3.9 |
+| 交付形态 | Windows NSIS 桌面安装包（`dist/`）· 手机 WebView 版（`mobile/`）· Android APK 壳工程（`android/`，WebViewAssetLoader） |
+| 共享核心 | `matcher-core.js`（MLCC 解析/匹配）、`matcher-resistor.js`（电阻换算）、`filter-core.js`（筛选纯函数）、`copy-format-core.js`（模板化复制）四份原文件由桌面与移动端同源直引，逻辑零复制 |
+| 数据流 | 桌面：Electron 主进程 IPC（`main.js`）读库并执行匹配/筛选 → Vue 渲染层（`renderer.js` + `index.html`）展示；移动端：`mobile/app.js` 经 `window.module` shim 直接加载根目录核心文件 |
+| 核心约束 | 微容输出**绝不猜测/拼接料号**（必须真实存在于 22,471 条产品库）；BOM 匹配走「物料描述」，他牌型号解析走「原厂型号」，两条路径互相独立 |
+
+> **新开发者必读**：改动前先读 `PROJECT.md`（目标与硬约束）、`PLAN.md`（流程与里程碑）、`STATUS.md`（当前状态与已知问题），UI 规范见 `DESIGN.md`。项目内对话与代码注释统一使用中文。
 
 ## 功能特性
 
@@ -72,21 +84,52 @@
 - 导出Excel功能
 
 ### 🔧 dayi - 电阻型号换算模式
-- 多行输入他牌电阻型号（每行一个），支持厂家：
+- 支持**单条输入**与**批量多行输入**（每行一个型号），支持厂家：
   - **国巨 YAGEO**（AC/RC/RT/AF/SR/AR/PE/PA/PU/AH）
   - **KOA**（RK73B/H/G、TLR/TSL/SLN/BLR/PSJ/PSL/PSG）
   - **ROHM**（MCR/TRR/UCR/PMR/PML/PSR/GMR）
   - **VISHAY**（CRCW/RCA/WSL/WSK/WSLT/WSLP/WSLF）
   - **PROSEMI 普森美**（APSRP 合金）
-- 自动解析并换算为**大毅对应系列型号**（RMF/RMS/RAS/RLM/RLP/RHS/EBR/PBR 等）
-- 阻值按大毅编码规则重新编码（E-24/E-96 分段、EBR 合金 mΩ 专用语义）
-- 结果表 8 列（输入/厂家/大毅型号/系列/尺寸/容差/阻值/阻值码），支持表头列筛选
+- 自动解析并换算为**大毅对应系列型号**（RMF/RMS/RAS/RLM/RLP/RLS/RHS/EBR/PBR 等），也支持大毅自家型号反解回环
+- 阻值按大毅编码规则重新编码（E-24/E-96 分段、EBR 合金 mΩ 专用语义；`R` 在 EBR 表示 mΩ，在 RMF/RLM/RLP 等表示 Ω，两套语义不混用）
+- 结果表 8 列（输入/厂家/大毅型号/系列/尺寸/容差/阻值/阻值码），支持表头列筛选；解析告警（功率档缺失、阻值超编码范围、材料码未知、EBR 功率差异等）随结果提示
+- **外推提醒**：大毅无产品库，按命名规则外推——包装码除 EBR/RMH=E 外默认 T，系列映射与包装码为规则外推，出货前须人工核对
 - 导出Excel功能
 
 ### 🖥️ 应用特性
 - **单实例锁** - 应用已在运行时再次启动，自动退出新进程并把已有窗口带到前台
-- **应用内产品库管理** - 头部「产品库」按钮，导入新 JSON 库免重装，一键恢复默认库
+- **四张结果表全量列筛选** - 微容筛选/BOM/强茂/大毅表头漏斗图标，多值勾选 + 实时搜索 + 全选/反选 + 级联联动（选项基于其他列筛完的剩余行统计）
+- **应用内产品库管理** - 头部「产品库」按钮，导入新 JSON 库免重装（校验不过拒收），一键恢复默认库
 - **检查更新** - 头部「检查更新」按钮手动检查（结果界面内提示）；启动首查 + 每 6 小时自动轮询；新版本后台自动下载完成后弹窗询问重启，点「稍后」退出时静默安装；同一版本只提醒一次
+- **复制格式预设** - 「更多」菜单按预设字段组合复制，支持自定义模板/分隔符/规格书链接胶囊，预设可删可恢复
+
+### 📱 移动端（mobile/ + android/）
+- **8 屏单页应用** - 首页 / BOM 匹配 / 型号筛选（单型号 + 多型号）/ 大毅换算 / 强茂查询 / 产品库浏览 / 命名规则 / 产品库管理，与桌面共享匹配核心
+- **逻辑零复制** - matcher-core / matcher-resistor / filter-core / copy-format-core 经 window shim 直引项目根原文件，桌面移动同源；数字全部运行时实测（22,471 / 604 / 版本号），无写死
+- **统一列筛选组件 `<colfilter>`** - 五页共用（型号筛选 / BOM / 大毅 / 强茂 / 产品库），多值勾选 + 跨列 AND + 全文搜索叠加；「选择筛选项」为**下拉点选**——点开菜单全量列出筛选项，点选即切、无需手动输入
+- **「特点」筛选项** - 型号筛选与产品库（微容）列筛选以**完整特点组合串**作为可选项，与数据 `features` 字段逐字一致（不拆分单个特点），例如 `AEC-Q200、RoHS、REACH`（5174 条）与 `AEC-Q200、弯曲裂纹、软端子、RoHS、REACH`（160 条）；全库共 6 组组合，勾选 = 整串精确等值匹配、同列多组 OR。强茂库无此字段（0/604）、BOM / 大毅行无此概念，均不挂载
+- **共享 UI 组件** - `<chip-select>`（多选/单开关 chips，7 处复用）与 `<status-chips>`（状态 chips，BOM / 大毅二层过滤共用）收敛单源，新增一组 chips 一行标签搞定
+- **持久化与联网更新** - 导入库与自定义命名页签存 IndexedDB，重启生效；产品库联网更新走 GitHub Release 资产（版本比对 → 流式下载 → SHA-256 四道校验）。**强茂在线更新当前暂停**（`mobile/app.js` 的 `QM_LIB_UPDATE_PAUSED = true`，仅微容参与在线更新，管理页有暂停提示；恢复时改回 `false` 即可，实现原样保留）
+- **BOM 文件/粘贴双模式** - 上传 Excel（与桌面同一严格 `parseDesc` 引擎，支持多 sheet 与自定义描述列名）或粘贴物料描述（宽松解析），9 卡统计 + 多 sheet 标签 + 导出 Excel（APK 经 `AndroidBridge.saveFile` 落下载目录）
+- **打包装机** - `node scripts/sync-android-assets.js` 同步 assets（30 文件，四核心）→ gradle assembleDebug → adb install -r（完整环境命令与踩坑见 PLAN.md §2.1 附）；真机核验截图存 `mobile/_device_cf_menu.png` / `_device_cf_feature.png`。2026-12-23 特点整串版重装（12M）经 uiautomator 核验 6 组整串选项与勾选 `AEC-Q200、弯曲裂纹、软端子、RoHS、REACH` 得 `160/22471 条`。Android 侧 `applicationId=com.viiyong.bommatch`，minSdk 24 / targetSdk 34，debug 签名
+- **复制详细信息** - 型号筛选结果选择条提供「复制详细信息（<上次预设>）」主按钮 +「格式 ▾」预设菜单（7 个内置预设），与电脑端「更多」菜单同源 `copy-format-core.js`。复制范围为**已勾选行**，字段组合/分隔符/空段省略/推导符 `==》`/规格书链接补全/多行分隔与电脑端逐字一致；上次使用预设沿用同一 localStorage 键 `bommatch_copy_cfg`。**限制**：仅型号筛选页有勾选框的结果行支持（与桌面仅该页有「更多」菜单一致）；勾选/全选/反选只作用于列筛选后可见前 200 条；自定义格式编辑弹窗仅桌面端，移动端可读取已存自定义预设；APK WebView 剪贴板优先 `navigator.clipboard`，不可用时走 `document.execCommand('copy')` 兜底
+- **E2E 基线** - 8 套 Playwright 无头回归（`_verify_mobile_*.js`）共 **152 项** 全绿 + console 0 错误；改移动端必跑全量。结果列表渲染上限 200 条（桌面为 2000 条）
+
+### ✅ 回归测试基线
+
+| 命令 | 覆盖 | 当前基线 |
+|---|---|---|
+| `node _test_dayi.js` | 大毅电阻解析 + 大毅型号反解回环 | 207 PASS / 0 FAIL |
+| `node _test_multi_filter.js` | `filter-core.js` 共享筛选 + main.js IPC 接线断言 + 特点整串组合回归 | 47 PASS / 0 FAIL |
+| `node _test_version_cmp.js` | semver 版本比较 + `formatReleaseNotes` | 57 PASS / 0 FAIL |
+| `node _test_range_filter.js` | 容量/电压精确与范围筛选 | 20 PASS / 0 FAIL |
+| `node _test_copy_fmt.js` | 复制格式模板、内置预设与桌面/移动端接线 | 21 PASS / 0 FAIL |
+| `node _test_cog_norm.js` | 型号字母 O→0、NP0/NPO→C0G 归一 | 14 PASS / 0 FAIL |
+| `node _test_avx_ty_auto.js` | AVX 车规 K 系 + 太诱车规 M 系 | 25 PASS / 0 FAIL |
+| `node _test_tpl_compile.js` | `index.html` Vue 模板编译 | PASS |
+| `node _verify_mobile_*_e2e.js` | 移动端 8 套 Playwright 无头真点击 | 152 项全绿，console 0 |
+
+> 改动 `matcher-core.js` / `matcher-resistor.js` / `filter-core.js` / `copy-format-core.js` 后须跑对应回归；移动端改动须跑全量 8 套 E2E。详见 PROJECT.md「完成标准」。
 
 ### 📖 命名规则悬浮窗
 - 右下角圆形悬浮按钮，悬停显示"命名规则"提示
@@ -102,59 +145,125 @@
 ## 目录结构
 
 ```
-viiyong/
-├── main.js              # Electron主进程
-├── renderer.js          # 渲染进程（Vue应用）
-├── index.html           # 主界面
-├── matcher-core.js      # 核心匹配逻辑（MLCC）
-├── matcher-resistor.js  # 电阻型号解析（大毅换算）
-├── _test_*.js           # 回归测试脚本（dayi/multi_filter/copy_fmt/range_filter 等）
-├── package.json         # 项目配置
-├── README.md            # 项目说明
-├── DESIGN.md            # UI设计规范文档
-├── version.txt          # 版本号文件
+bommatch/
+├── main.js                 # Electron 主进程：IPC 通道、读库、更新、规格书签名解析
+├── renderer.js             # 渲染进程：Vue 2 UI 逻辑（BOM/筛选/换算/列筛选/复制格式）
+├── index.html              # 桌面主界面（Element UI + x-template 组件）
+├── matcher-core.js         # MLCC 解析与匹配核心（他牌型号 + BOM 描述，桌面/移动直引）
+├── matcher-resistor.js     # 电阻型号解析与大毅换算核心（独立模块，桌面/移动直引）
+├── filter-core.js          # 型号筛选共享纯函数（桌面 IPC 与移动端同源直引）
+├── copy-format-core.js     # 模板化「复制详细信息」共享核心（桌面 renderer 与移动端同源直引）
+├── utils.js                # 通用工具
+├── license-checker.js      # 授权校验 + semver 版本比较 + formatReleaseNotes
+├── version.txt             # 授权检查配置版本（与 package.json 版本无关，勿改）
+├── package.json            # 项目配置 + electron-builder 打包配置 build.files（asar 排除清单）
+├── package-lock.json       # 依赖锁文件（改版本号时根包两处 version 同步）
 │
-├── scripts/             # 爬虫脚本工具
-│   ├── fetch_full.js    # 爬取全量产品数据（wr）
-│   ├── parse_qiangmao.js # 解析qm产品数据
-│   ├── scraper.js       # 爬虫脚本（备用）
-│   ├── json_to_xlsx.js  # JSON转Excel
-│   ├── matcher.js       # 命令行匹配器
-│   ├── incremental_update.js # 增量更新脚本
-│   ├── backup_and_fetch.bat # 备份并重新爬取
-│   └── 传出.txt         # 爬虫请求模板
+├── _test_*.js              # 根目录回归测试（dayi/multi_filter/version_cmp/range_filter/copy_fmt/cog_norm/avx_ty_auto/tpl_compile）
+├── _verify_mobile_*_e2e.js # 移动端 8 套 Playwright 无头 E2E 脚本（含复制详细信息）
+├── _check_*.js / _verify_*.js # 临时核验/诊断脚本（不打包进 asar）
 │
-├── data/                # 数据文件
-│   ├── viiyong_products_full.json    # wr产品数据库（22471条）
-│   ├── viiyong_products_full.xlsx    # wr产品数据Excel
-│   ├── qiangmao_products.json        # qm产品数据库
-│   ├── archive_*/      # 历史数据备份
-│   └── HSAE-*.xlsx                   # 示例文件
+├── PROJECT.md              # 项目目标、硬约束、完成标准（修改前必读）
+├── PLAN.md                 # 数据维护/构建/代码修改流程、里程碑与待办
+├── STATUS.md               # 当前状态、已完成条目、已知问题、下一步
+├── DESIGN.md               # UI 设计规范
+├── README.md               # 本文件
+├── CI阶段2-3实施方案.md     # CI 阶段 2/3 评审方案
+├── 手机版样式方案.md / 更新机制演进规划.md / 微容多型号筛选_规划.md # 专题规划
 │
-├── build/               # 打包配置
-│   └── icon.ico         # 应用图标
+├── scripts/                # 数据与构建脚本
+│   ├── fetch_full.js       # 爬取全量微容产品（抓新版页面内联 PRODUCTS，约 5s）
+│   ├── backup_and_fetch.bat / backup_and_fetch.js / move_to_data.js # 一键备份→爬取→转 Excel→覆盖 data/
+│   ├── json_to_xlsx.js     # JSON 转 Excel
+│   ├── incremental_update.js / scraper.js / matcher.js # 增量更新与早期命令行工具
+│   ├── parse_qiangmao.js   # 解析强茂 xls → qiangmao_products.json
+│   ├── gen-product-meta.js # 生成 product-meta.json + 双库副本（移动端联网更新数据源）
+│   ├── sync-android-assets.js # 同步 mobile/** + 双库 + 三核心到 android/app/src/main/assets/
+│   └── _verify_*.js / _diff_*.js # 数据校验与对比脚本
 │
-└── dist/                # 打包输出
+├── data/                   # 数据文件
+│   ├── viiyong_products_full.json    # wr 产品库（22,471 条）
+│   ├── viiyong_products_full.xlsx    # wr 产品库 Excel
+│   ├── qiangmao_products.json        # qm 产品库（604 条）
+│   ├── 1~3.png / murata_01~04.png    # 命名规则图（桌面弹窗 + 移动端命名规则页共用）
+│   ├── logo.jpg                      # 应用/APK 封面素材
+│   ├── HSAE-常用MLCC型号-替代料匹配.xlsx # 965 行实测样本 BOM（解析缺口口径依据）
+│   └── archive_*/                    # 历史数据备份（不打包进 asar）
+│
+├── mobile/                 # 手机端 WebView 版（Vue2 单页，逻辑零复制）
+│   ├── index.html          # 8 屏视图 + colfilter / chip-select / status-chips 组件模板
+│   ├── app.js              # 移动端状态机、IndexedDB 持久化、联网更新、AndroidBridge
+│   ├── vendor/             # vue.min.js、xlsx.full.min.js
+│   └── assets/             # logo.jpg、rules/（命名规则 7 张图，APK 离线可用）
+│
+├── android/                # Android APK 壳工程（WebView + WebViewAssetLoader）
+│   ├── app/                # MainActivity、build.gradle、assets/（由 sync-android-assets.js 生成）
+│   └── gradle.* / settings.gradle / local.properties
+│
+├── .github/workflows/release.yml # CI：push tag v* → 版本校验 → 打包 → 资产 → Draft Release
+├── release-notes/          # 可选：按 tag 存放 notes（<tag>.md，注入 latest.yml 与 release body）
+├── build/                  # 打包配置：icon.ico、installer.nsh（NSIS 安装器脚本）
+├── datasheets_panjit/      # 盘石规格书参考 PDF（不打包）
+└── dist/                   # 打包输出（不打包进 asar）
 ```
 
 ## 安装与运行
 
-### 依赖安装
+### 最终用户安装
+双击安装包 `dist/BOM.Setup.<版本号>.exe`（NSIS 安装器，可选安装目录，自动创建桌面/开始菜单快捷方式）。已安装旧版本时，新版本可通过应用内更新机制或重新运行安装包升级。
+
+### 依赖安装（开发）
 ```bash
 npm install
 ```
 
 ### 开发模式运行
 ```bash
-npm start
+npm start          # electron .：正常启动桌面应用
+npm run dev        # electron . --dev：带开发参数的调试启动
 ```
 
-### 打包为exe
+> 开发/未打包模式下「检查更新」提示不支持，6h 轮询与 notes 弹窗需安装版生效。
+
+### 打包为 exe
 ```bash
-npm run build:win
+npm run build:win  # electron-builder --win --publish never，不代跑发布
+npm run build      # 通用打包
 ```
 
-打包后的exe文件位于 `dist/win-unpacked/` 目录。
+产物位于 `dist/`：
+- `BOM.Setup.<版本号>.exe` — NSIS 安装包（交付物）
+- `BOM.Setup.<版本号>.exe.blockmap` — 增量更新差分包
+- `latest.yml` — electron-updater 版本元数据（含 releaseNotes）
+- `win-unpacked/` — 免安装目录版
+
+### 移动端预览与 APK 打包
+
+移动端不能 `file://` 直开（`fetch` 加载核心文件与产品库受限），须经 HTTP 服务：
+
+```bash
+python -m http.server 8643
+# 浏览器访问 http://127.0.0.1:8643/mobile/index.html
+```
+
+打 APK（改动 `mobile/` 或根目录三核心后必须重跑同步脚本；完整 Gradle 环境变量命令与踩坑见 PLAN.md §2.1 附）：
+
+```bash
+node scripts/sync-android-assets.js   # 幂等同步 26 个文件到 android/app/src/main/assets/
+# 在 android/ 下执行 gradle clean assembleDebug（命令见 PLAN.md §2.1 附）
+# 产物：android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+### 运行回归测试
+```bash
+node _test_dayi.js            # 大毅电阻 207 PASS
+node _test_multi_filter.js    # 共享筛选 47 PASS
+node _test_version_cmp.js     # 版本与 notes 57 PASS
+node _test_tpl_compile.js     # Vue 模板编译
+# 移动端 7 套 E2E（需本机 Playwright/Edge）：
+node _verify_mobile_filter_e2e.js
+```
 
 ## 使用方法
 
@@ -199,7 +308,16 @@ npm run build:win
 6. 查看筛选结果（含规格书列）
 7. 点击"导出Excel"保存结果
 
-### 5. 爬取产品数据（首次使用）
+### 5. 应用内产品库管理
+1. 点击头部「产品库」按钮
+2. 「导入新库（JSON）」选择新库文件：校验通过后立即生效并持久化（重启仍有效），校验不过拒收不动现库
+3. 「恢复默认库」一键回滚到内置库
+
+### 6. 检查更新
+- 头部「检查更新」按钮：手动检查最新版本，结果在界面内提示（开发/未打包模式下提示不支持）
+- 自动更新：启动首查 + 每 6 小时轮询，新版本后台下载完成后弹窗询问，点「稍后」则退出应用时静默安装
+
+### 7. 爬取产品数据（首次使用）
 ```bash
 # 爬取wr数据
 cd scripts
@@ -212,7 +330,7 @@ node parse_qiangmao.js
 
 输出的文件移动到 `data/` 目录即可。
 
-### 6. 更新产品数据
+### 8. 更新产品数据
 
 当微容官网数据更新时,可以使用自动备份并重新爬取脚本:
 
@@ -251,6 +369,86 @@ node json_to_xlsx.js
 - 自动备份脚本会创建以日期命名的备份文件夹（如 `data/archive_20260806/`）
 - 旧数据会自动移动到备份文件夹,方便以后查看
 - 备份文件夹保留所有历史版本,如需清理可手动删除
+
+## 使用示例
+
+### 示例 1：BOM 批量匹配（桌面 / 移动端）
+
+在「物料描述」列填入规格文本，选择列名与匹配系列后点「开始匹配」：
+
+| 输入物料描述 | 解析结果 | 匹配行为 |
+|---|---|---|
+| `CCAP,100nF,±10%,50V,X7R,SMD0402` | 0402 / X7R / 100nF / ±10% / 50V | 精确匹配优先 → 忽略偏差 → 容差匹配 |
+| `100nF 10% 50V X7R 0402` | 同上 | 同上（支持自由分隔格式） |
+| `CAP 0402 X7R 100nF 50V` | 同上 | 真机实测容差匹配命中 `V104K0402X7R500NBT` 等候选 |
+
+结果表按 A/T/B/V 系列分列显示候选料号 + 规格书链接；导出 Excel 保留原 BOM 全部 sheet 与匹配列，**不含规格书列**。
+
+### 示例 2：他牌型号解析 → 微容替代料
+
+在 wr「型号筛选」单型号框粘贴型号，点「解析」自动回填筛选项，再点「查询」：
+
+| 输入型号 | 解析出的规格 | 备注 |
+|---|---|---|
+| `CC0402KRX7R0BB103` | 0402 / X7R / 10nF / ±10% | 国巨型号不含标准电压，电压需手选 |
+| `MT15B102K500CT` | 0402 / X7R / 1nF / ±10% / 50V | MT 前缀属华新科（非信昌） |
+| `TCC0201X6S224K6R3ZTM` | 0201 / X6S / 220nF / ±10% / 6.3V | 三环电压 R 表示小数点（6R3=6.3V） |
+| `GRM32EC72A106KE05L` | 1210 / X7S / 10µF / ±10% / 100V | 村田 GRM 通用型 |
+
+解析失败的型号如实返回「未解析」，不臆测拼接；已知缺口见「已知解析缺口」。
+
+### 示例 3：大毅电阻换算与反解
+
+在 dayi 页粘贴他牌型号（每行一个），或输入大毅自家型号反解：
+
+| 输入型号 | 输出大毅型号 | 说明 |
+|---|---|---|
+| `AC0402JR-071K8L` | `RMF04JT182` | 国巨 0402 / ±5% / 1.8KΩ（E-24 3 位编码） |
+| `AC0402FR-0722RL` | `RMF04FT22R0` | 国巨 0402 / ±1% / 22Ω（<100Ω 用 R 补 4 字符） |
+| `APSRP25M4F0M30` | `EBR25FER30M` | PROSEMI 2512 / ±1% / 0.3mΩ（EBR 的 R 表示 mΩ） |
+| `EBR59FER50M` | `EBR59FER50M` | 大毅反解回环：5930 / ±1% / 0.5mΩ |
+
+### 示例 4：导入自定义微容产品库（JSON）
+
+头部「产品库」→「导入新库（JSON）」，文件格式须满足 `main.js` 的 `validateProductJson` 校验：
+
+```json
+{
+  "total": 1,
+  "list": [
+    { "productName": "V104K0402X7R500NBT", "size": "0402/1005M", "tempCharacteristics": "X7R(-55℃~125℃)", "capacity": "100nF", "capacityDeviation": "±10%", "voltage": "50" }
+  ]
+}
+```
+
+校验项：`total` 与 `list.length` 一致、每条含非空 `productName`、无重复料号。不合格拒收且不动现库；「恢复默认库」回滚到内置 22,471 条。导入结果持久化在用户数据目录，重启生效。
+
+### 示例 5：命令行维护与验证
+
+```bash
+# 拉取官网最新微容全量库（备份→爬取→转 Excel→覆盖 data/）
+scripts\backup_and_fetch.bat
+
+# 生成移动端联网更新资产（product-meta.json + 双库副本）
+node scripts/gen-product-meta.js
+
+# 同步移动端资源到 Android 壳工程
+node scripts/sync-android-assets.js
+
+# 验证解析/筛选回归
+node _test_dayi.js && node _test_multi_filter.js
+```
+
+### 示例 6：移动端复制详细信息（与电脑端同格式）
+
+在移动端「型号筛选」页查出结果后：
+
+1. 勾选目标行（或点「全选」/「反选」），选择条显示「已选 N」。
+2. 点「复制详细信息（型号/规格）」→ 直接按上次预设复制勾选行，例如：
+   `T225K0402X5R100NCT/0402/X5R/2.2uF/±10%/10V`
+3. 点「格式 ▾」→ 可选「规格」「规格==》型号」「ERP反查」「ERP全字段」「原描述」「型号/输入型号」，选后立即复制并记住该预设。
+
+限制：仅型号筛选页支持；全选/反选只覆盖列筛选后可见前 200 条；自定义格式编辑请在电脑端完成（移动端使用同名 localStorage 键 `bommatch_copy_cfg`，两端运行环境独立、不跨设备同步）。
 
 ## 系列说明（wrMLCC）
 
@@ -296,33 +494,52 @@ node json_to_xlsx.js
 4. qm筛选需要先输入型号并解析，再勾选查询
 5. 规格书链接域名 `https://www.viiyong.com`：官网 2026-12-18 改版后，库内存的是详情页相对路径（`/product/<PR-ID>`），打开/下载时实时换取**当日签名 PDF**（几小时过期，属正常现象）；「复制规格书」导出的是详情页稳定链接
 6. 打包前需要在 `build/` 目录放置 `icon.ico` 图标文件
+7. 强茂联网更新当前暂停（`QM_LIB_UPDATE_PAUSED = true`），产品库联网更新仅微容生效；强茂在线更新历史实现仅会话内生效、重启回内置库，恢复开关前须知悉此不对称
+8. 两条未实测链路：真实 GitHub Release 镜像的失败路径（E2E 用本地镜像重定向验证）、移动端规格书批量下载的真实 viiyong.com 链路（CORS / 当日签名防盗链，失败自动回退浏览器打开）
+9. 已知库覆盖缺口（桌面移动同源）：V561K0084X5R6R3N1P（008004 超微型）sizeInch 不识别；村田 GRM 16V X7R 100nF 库内 0603 X7R 104 仅 100V 档
 
-## 发布流程（GitHub Releases 热更新）
+## 发布流程（CI 自动打包 + GitHub Releases 热更新）
 
-应用使用 `electron-updater` 通过 GitHub Releases 自动更新，发布新版本时：
+**主流程（CI 自动化，`.github/workflows/release.yml`）**：
 
-1. 修改 `package.json` 中的 `version` 为新版本号（如 `1.4.5`）
+1. 修改 `package.json` 中的 `version`（`package-lock.json` 两处同步，见下方版本号修改位置清单）
+2. 准备发布说明 `release-notes/<tag>.md`（可选：随 Release 展示 + 注入包内更新弹窗）
+3. 提交并打 tag `v<版本号>`（如 `v1.4.8`）push 到 GitHub
+4. CI 自动：tag 与 package.json 版本逐字校验 → `npm ci` → `electron-builder` 打包 → 生成产品数据资产（product-meta.json + 双库副本，移动端联网更新数据源）→ 创建 **Draft Release** 并上传 exe / blockmap / latest.yml / 产品数据资产
+5. 在 GitHub 网页验看 Draft Release，手动点 **Publish** 发布（人工闸门；electron-updater 拉不到 Draft，Publish 后客户端才自动检测更新）
 
-   **版本号修改位置清单**（2026-10-23 核查定谳）：
-   | 位置 | 是否要改 | 说明 |
-   |---|---|---|
-   | `package.json` → `version` | ✅ 必改 | **唯一源头**：界面标题 `v x.x.x`、打包产物命名、`latest.yml`、自动更新全部跟随它 |
-   | `package-lock.json` → 根包两处 `version`（第 3 行与 `packages."")` 内） | ✅ 同步改 | 与 `package.json` 保持一致；跑一次 `npm.cmd install` 也会自动同步 |
-   | `version.txt`（JSON `{"version": ...}`） | ❌ 不改 | 这是**授权检查配置版本**（本地与 Gitee 远端比对用），与应用版本无关，两边须一致；擅改会与 Gitee 远端失配 |
-   | `dist/` 下产物（`latest.yml`、`*.exe`、`*.blockmap`） | ❌ 不改 | 历史构建产物，`npm.cmd run build:win` 后自动生成新版本号命名 |
-   | `build/*.nsh` | ❌ 不改 | 仅注释提及版本号，无硬编码 |
-   | `README.md` 更新日志 | ✅ 顺手补 | 在「更新日志」章节追加一行本次版本说明 |
+> tag 含 `-`（如 alpha）自动标 prerelease：alpha 安装版可见可更新，正式版不受影响。CI 仅用自带 `GITHUB_TOKEN`，无需配置 secret。
 
-2. 运行 `npm.cmd run build:win` 打包（产物自动命名为 `BOM.Setup.1.4.5.exe`，`latest.yml` 文件名自动对齐）
-3. 打开 https://github.com/yanguin/bommatch/releases/new
-4. Tag 填 `v1.4.5`，点 **Create new tag on publish**
-5. 上传 `dist/` 下的三个文件：`latest.yml`、`BOM.Setup.1.4.5.exe`、`BOM.Setup.1.4.5.exe.blockmap`
-6. 点 **Publish release**，客户端重启后自动检测并下载更新（下载完成弹窗"立即重启"安装）
+**手动备用流程**（CI 不可用时）：
+
+1. 运行 `npm.cmd run build:win` 打包（产物自动命名为 `BOM.Setup.<版本号>.exe`，`latest.yml` 文件名自动对齐）
+2. 打开 https://github.com/yanguin/bommatch/releases/new
+3. Tag 填 `v<版本号>`，点 **Create new tag on publish**
+4. 上传 `dist/` 下的三个文件：`latest.yml`、`BOM.Setup.<版本号>.exe`、`BOM.Setup.<版本号>.exe.blockmap`
+5. 点 **Publish release**，客户端重启后自动检测并下载更新（下载完成弹窗"立即重启"安装）
 
 > 注意：上传的资产文件名必须与 `latest.yml` 中的 `path` 一致（构建产物已统一为 `BOM.Setup` 命名，直接拖 `dist/` 原文件即可，不要改名）。
 
+**版本号修改位置清单**（2026-10-23 核查定谳）：
+
+| 位置 | 是否要改 | 说明 |
+|---|---|---|
+| `package.json` → `version` | ✅ 必改 | **唯一源头**：界面标题 `v x.x.x`、打包产物命名、`latest.yml`、自动更新全部跟随它 |
+| `package-lock.json` → 根包两处 `version` | ✅ 同步改 | 与 `package.json` 保持一致；跑一次 `npm.cmd install` 也会自动同步 |
+| `version.txt`（JSON） | ❌ 不改 | 这是**授权检查配置版本**（本地与 Gitee 远端比对用），与应用版本无关，两边须一致；擅改会与 Gitee 远端失配 |
+| `dist/` 下产物 | ❌ 不改 | 历史构建产物，重新打包后自动生成新版本号命名 |
+| `build/*.nsh` | ❌ 不改 | 仅注释提及版本号，无硬编码 |
+| `README.md` 更新日志 | ✅ 顺手补 | 在「更新日志」章节追加一行本次版本说明 |
+
 ## 更新日志
 
+- **未发布** - 2026-12-23：移动端列筛选「特点」改为**完整特点组合串**分类（原拆分为单特点分词），选项与数据 `features` 字段逐字一致（6 组组合，如 `AEC-Q200、RoHS、REACH`、`AEC-Q200、弯曲裂纹、软端子、RoHS、REACH`），勾选按整串精确等值匹配；型号筛选页与产品库页同步；`_test_multi_filter.js` 47/47、移动端 8 套 E2E 152 项全绿；APK 重新打包并 adb 重装，真机核验 6 组选项与 160/22471 过滤结果
+- **未发布** - 2026-12-23：移动端型号筛选结果新增「复制详细信息」（与电脑端模板化复制同源）——抽出 `copy-format-core.js` 共享核心，桌面 renderer.js 与移动端 app.js 同源委托；选择条加主按钮（按上次预设直接复制）+「格式 ▾」预设菜单（7 个内置预设），复制勾选行、字段/分隔符/空段省略/推导符/规格书链接/多行分隔与电脑端逐字一致，lastId 沿用 `bommatch_copy_cfg`；`sync-android-assets.js` 同步清单扩至四核心；`_test_copy_fmt.js` 21/21 + 新增 `_verify_mobile_copy_e2e.js` 15/15 + 移动端 8 套 E2E 149 项全绿
+- **未发布** - 2026-12-23：桌面重新打包（1.4.7-alpha.3）+ asar 瘦身（94M→66M，排除归档/移动端/Android/测试脚本，泄漏 0）+ README 补齐新开发者导览（项目简介与双端共享架构、回归测试基线、目录结构、使用示例、运行与 APK 打包步骤；同步强茂在线更新暂停、大毅外推提醒与未实测链路）；回归 dayi 207/207 + multi 43/43 全绿
+- **未发布** - 2026-12-23：移动端列筛选「选择筛选项」由输入过滤改为**下拉点选**（colfilter 组件一处改五页生效，菜单全量列出筛选项点选即切）；型号筛选与产品库（微容）新增「**特点**」筛选项（初版 features 顿号分词数组任一命中，同日改为完整特点组合串，见上条；强茂库无此字段不挂）；同步抽取 `<chip-select>` / `<status-chips>` 共享组件（7 处 chips 模板与 BOM / 大毅状态 chips 收敛单源）；E2E 基线扩至 7 套 134 项全绿；APK 打包装机真机核验通过（下拉交互 + 特点值清单实测截图）
+- **未发布** - 2026-12-22：移动端统一列筛选 `<colfilter>` 五页接入（型号筛选 / BOM / 大毅 / 强茂 / 产品库），过滤纯函数走 filter-core.js 与桌面同源；各页原搜索框并入组件「搜索结果」；P1/P2/P3 问题修复（手动同步防丢列、数组派生列逐元素计数等）
+
+- **未发布** - 2026-12-22：打包配置瘦身——asar 排除历史归档（data/archive_*）、android/、mobile/、datasheets_panjit/、根目录杂散 csv/md/测试脚本，安装包体量显著下降；README 补齐目录结构/安装步骤/使用方法/常见问题 FAQ/CI 发布流程
 - **未发布** - 2026-12-18：更新机制对齐 huiyi——启动首查 + 每 6 小时轮询 + 头部「检查更新」手动入口（结果界面内提示，移除诊断弹窗临时代码）；新版本每版本只弹窗提醒一次，点「稍后」退出时静默安装；license-checker 版本比较升级为 semver 结构化解析（v 前缀/`-alpha` 预发布段/缺段补 0），`_test_version_cmp.js` 47/47
 - **未发布** - 2026-12-18：文档同步——「已知解析缺口」按 2026-12-18 实测重写（215 条旧口径 → **32 条**：TDK 26/华新科 3/KEMET 3，附失败样本与原因）；品牌与功能特性补 dayi 电阻换算、单实例锁、产品库管理；他牌解析清单与格式表补全（三环/KEMET/TDK 通用/AVX 新旧/太诱通用车规/三星/华新科/信昌等，示例全部取自实锚点）；使用方法补大毅操作节；注意事项更新规格书签名链接机制
 - **未发布** - 2026-12-18：新增他牌车规型号解析——京瓷 AVX 车规 K 系（KAM/KAF/KAS/KAE/KGM，村田风格介质/电压码表）与太诱车规 M 系（UMJ，家族首字母=电压，→微容 T 系）；DigiKey/官方 PDF 14 条锚点验证，`_test_avx_ty_auto.js` 25/25
@@ -466,6 +683,32 @@ node json_to_xlsx.js
 **BOM 匹配不受影响** —— BOM 模式解析「物料描述」列（如 `CCAP,100nF,±10%,50V,X7R,SMD0402`），965 行全部解析成功。
 
 > 历史口径备注：2026-09-03 首测时缺口为 215 条（太阳诱电 84 / 华新科 70 / TDK 26 / 三环 16 / 村田 8 / KEMET 7 / AVX 3 / 风华 1）。其后的多轮解析修复（太诱通用系列、华新科 MT/介质码、三环 TCC、村田 GCQ、TDK 通用、AVX/太诱车规等）已将其消化至当前 32 条。
+
+## 常见问题（FAQ）
+
+**Q1：启动后提示产品库缺失 / 匹配全是「未匹配」？**
+确认 `data/viiyong_products_full.json`（22471 条）与 `data/qiangmao_products.json`（604 条）存在。安装版若曾导入过新库，可在「产品库」弹窗查看当前来源，或「恢复默认库」回滚。注意「未解析」（描述格式没认出来）与「暂无匹配」（解析成功但库内无对应料）是两种状态，见匹配逻辑说明。
+
+**Q2：规格书打不开 / 链接失效？**
+官网 2026-12-18 改版后规格书走**当日签名 URL**（几小时过期，属正常现象）。重新点一次即换取新签名直开 PDF；「复制规格书」导出的是详情页稳定链接。签名 URL 不支持 HEAD 请求（会 403），浏览器直接打开无碍。
+
+**Q3：他牌型号解析失败？**
+存在已知解析缺口 32/965（TDK 26 / 华新科 3 / KEMET 3，详见「已知解析缺口」章节），仅影响「型号筛选」手动粘贴型号场景；BOM 匹配走物料描述列不受影响。遵循「宁缺勿错」：解析不出如实返回「未解析」，绝不臆测拼接。
+
+**Q4：BOM 匹配显示「未解析」？**
+先检查规格描述列名是否设置正确（支持自定义，如「物料描述」「PLMTITLE」）。BOM 模式用严格解析，中文自由文本（无标准规格要素）解析不出是正确行为；描述格式示例见「物料描述格式」。
+
+**Q5：「检查更新」提示不支持？**
+开发/未打包模式（`npm start`）下手动检查不可用，打包安装版才生效。另外 `alpha` 预发布版本仅对已装 alpha 版用户可见，正式版用户不会被推预发布版。
+
+**Q6：安装时 Windows SmartScreen / 杀软报警告？**
+安装包未做代码签名，属常见误报，选「仍要运行」即可。如不放心可用 `win-unpacked` 目录版直接运行。
+
+**Q7：强茂产品库数据如何更新？**
+随主程序更新；应用内「产品库管理」也可导入新 JSON 库免重装。移动端联网更新当前仅微容生效（强茂在线更新已暂停，见「移动端」节）。
+
+**Q8：手机端如何使用？**
+`mobile/` 为 WebView 版（与桌面共享匹配核心），由 `android/` 壳工程打包为 APK；产品库支持应用内联网更新（GitHub Release 资产 + 四道校验）。预览需经 HTTP 服务（如 `python -m http.server 8643` 后访问 `http://127.0.0.1:8643/mobile/index.html`），`file://` 直开 fetch 受限。
 
 ## License
 
