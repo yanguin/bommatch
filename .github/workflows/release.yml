@@ -50,6 +50,10 @@ jobs:
       - name: 打包 Windows 安装包
         run: npx electron-builder --win --publish never
 
+      # 移动端「联网更新」资产：产品库 meta（含 sha256/count）+ 双库 JSON 副本，随 release 上传
+      - name: 生成产品库联网更新资产
+        run: node scripts/gen-product-meta.js
+
       # release-notes/<tag>.md 存在则作为发布说明，否则默认文案（阶段 2 notes 单源化的预埋）
       - name: 准备 release body
         shell: bash
@@ -73,3 +77,6 @@ jobs:
             dist/*.exe
             dist/*.blockmap
             dist/latest.yml
+            dist/product-meta.json
+            dist/viiyong_products_full.json
+            dist/qiangmao_products.json
