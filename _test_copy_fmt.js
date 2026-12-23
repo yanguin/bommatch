@@ -1,33 +1,11 @@
 // 复制格式模板引擎回归测试（不依赖 Electron）
-// 做法：从 renderer.js 中按注释标记切出 getCopyFieldVal / fillCopyTemplate 方法体，
-// 用 mock 行数据验证 6 个内置预设的输出与设计示例逐字一致 + 边界用例。
+// 直测共享核心 copy-format-core.js + 断言桌面 renderer.js / 移动端 app.js 同源接线
 const fs = require('fs');
 const path = require('path');
 
-const src = fs.readFileSync(path.join(__dirname, 'renderer.js'), 'utf8');
-
-const START = '    // ---- 模板化复制：字段取值 / 模板填充 / 按预设复制 ----';
-const END = '    // 记住上次使用的预设';
-const i0 = src.indexOf(START);
-const i1 = src.indexOf(END);
-if (i0 < 0 || i1 < 0 || i1 <= i0) {
-  console.error('FAIL: 未能在 renderer.js 中定位模板引擎代码块');
-  process.exit(1);
-}
-const block = src.slice(i0, i1);
-
-// eval 上下文需要内置预设表（从 renderer.js 原样抽出 COPY_BUILT_IN_PRESETS 定义，保证同源）
-const m = src.match(/const COPY_BUILT_IN_PRESETS = \[[\s\S]*?\];/);
-if (!m) { console.error('FAIL: 未找到 COPY_BUILT_IN_PRESETS'); process.exit(1); }
-let methods;
-eval(m[0].replace('const COPY_BUILT_IN_PRESETS', 'var COPY_BUILT_IN_PRESETS') + '\nmethods = ({' + block + '});');
-
-const ctx = Object.assign({}, methods, { copyCustomPresets: [] });
-
-// spec 字段依赖 specFullUrl（renderer.js 里的域名补全方法），从源码原样抽出保证同源
-const sm = src.match(/specFullUrl\(url\) \{[\s\S]*?\},/);
-if (!sm) { console.error('FAIL: 未找到 specFullUrl 方法'); process.exit(1); }
-eval('ctx.specFullUrl = function ' + sm[0].replace(/,$/, ''));
+const cfc = require('./copy-format-core.js');
+const COPY_BUILT_IN_PRESETS = cfc.COPY_BUILT_IN_PRESETS;
+const fillCopyTemplate = (cfg, row) => cfc.fillCopyTemplate(cfg, row);
 
 // mock 行：与设计示例对齐的真实字段形态
 const row = {
@@ -40,7 +18,6 @@ const row = {
   voltage: 10,
   unmatched: false
 };
-const ID = 'modelSpec';
 const PRESETS = ['modelSpec', 'spec', 'spec2model', 'erpLookup', 'erpFull', 'origDesc', 'modelInput'];
 
 // 期望输出（皇上钦定的示例）
@@ -55,11 +32,14 @@ const EXPECT = {
 };
 
 let pass = 0, fail = 0;
+function check(ok, name, extra) {
+  if (ok) { pass++; console.log('PASS  ' + name); }
+  else { fail++; console.log('FAIL  ' + name + (extra ? '\n  ' + extra : '')); }
+}
 for (const id of PRESETS) {
   const p = COPY_BUILT_IN_PRESETS.find(x => x.id === id);
-  const out = ctx.fillCopyTemplate(p, row);
-  if (out === EXPECT[id]) { pass++; console.log(`PASS  ${id}: ${out}`); }
-  else { fail++; console.log(`FAIL  ${id}\n  期望: ${EXPECT[id]}\n  实际: ${out}`); }
+  const out = fillCopyTemplate(p, row);
+  check(out === EXPECT[id], id + ': ' + out, '期望: ' + EXPECT[id] + '\n  实际: ' + out);
 }
 
 // ---- 边界用例 ----
@@ -83,9 +63,8 @@ const edgeCases = [
 ];
 for (const c of edgeCases) {
   const p = COPY_BUILT_IN_PRESETS.find(x => x.id === c.preset);
-  const out = ctx.fillCopyTemplate(p, c.row);
-  if (out === c.expect) { pass++; console.log(`PASS  [边界] ${c.name}: ${out}`); }
-  else { fail++; console.log(`FAIL  [边界] ${c.name}\n  期望: ${c.expect}\n  实际: ${out}`); }
+  const out = fillCopyTemplate(p, c.row);
+  check(out === c.expect, '[边界] ' + c.name + ': ' + out, '期望: ' + c.expect + '\n  实际: ' + out);
 }
 
 // ---- 规格书链接字段（spec 胶囊）----
@@ -113,10 +92,27 @@ const specCases = [
     expect: '' }
 ];
 for (const c of specCases) {
-  const out = ctx.fillCopyTemplate(c.cfg, c.row);
-  if (out === c.expect) { pass++; console.log(`PASS  [规格书] ${c.name}`); }
-  else { fail++; console.log(`FAIL  [规格书] ${c.name}\n  期望: ${c.expect}\n  实际: ${out}`); }
+  const out = fillCopyTemplate(c.cfg, c.row);
+  check(out === c.expect, '[规格书] ' + c.name, '期望: ' + c.expect + '\n  实际: ' + out);
 }
+
+// ---- 多行文本与行分隔符（copyRowsText）----
+const modelSpec = COPY_BUILT_IN_PRESETS[0];
+const rows = [row, { ...row, productName: 'T104K0201X5R100NJT', capacity: '100nF', voltage: 100, unmatched: false }];
+const r1 = cfc.copyRowsText(modelSpec, rows);
+check(r1.text === EXPECT.modelSpec + '\n' + 'T104K0201X5R100NJT/0402/X5R/100nF/±10%/100V', '[多行] 默认换行分隔');
+const r2 = cfc.copyRowsText({ ...modelSpec, rowSep: 't' }, rows);
+check(r2.rowSep === '\t' && r2.text.includes('\t'), '[多行] Tab 分隔可直贴 Excel');
+const r3 = cfc.copyRowsText(modelSpec, [{ unmatched: true }]);
+check(r3.text === '暂无匹配' && r3.unmatched === 1, '[多行] 暂无匹配行计数');
+
+// ---- 桌面 / 移动端同源接线断言 ----
+const rendererSrc = fs.readFileSync(path.join(__dirname, 'renderer.js'), 'utf8');
+const appSrc = fs.readFileSync(path.join(__dirname, 'mobile', 'app.js'), 'utf8');
+const htmlSrc = fs.readFileSync(path.join(__dirname, 'mobile', 'index.html'), 'utf8');
+check(rendererSrc.includes("require('./copy-format-core.js')") && rendererSrc.includes('copyFormatCore.fillCopyTemplate') && rendererSrc.includes('copyFormatCore.copyRowsText'), '[接线] renderer.js 委托共享核心');
+check(appSrc.includes('window.CFC.copyRowsText') && appSrc.includes('window.CFC.COPY_BUILT_IN_PRESETS'), '[接线] mobile/app.js 委托共享核心');
+check(htmlSrc.includes('<script src="../copy-format-core.js"></script>'), '[接线] mobile/index.html 直引共享核心');
 
 console.log(`\n共 ${pass + fail} 条：PASS ${pass} / FAIL ${fail}`);
 process.exit(fail > 0 ? 1 : 0);

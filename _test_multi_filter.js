@@ -1,25 +1,16 @@
-// 临时单测：从 main.js 提取 filter-products-multi handler 与 cleanFeatures，用 mock ipcMain 执行真实代码
+// 单测：filter-products-multi 筛选逻辑（2026-12-21 逻辑搬移至 filter-core.js 后改为直测共享模块）
+// 保留原全部断言；另断言 main.js 真实接线（IPC handler 委托 filter-core），防壳漂移
 const fs = require('fs');
+const { filterProductsMulti, normalizeModelInput, cleanFeatures, columnValues, applyColFilters } = require('./filter-core.js');
+
+// 接线断言：main.js 必须真实 require filter-core 并注册两个 filter IPC handler
 const src = fs.readFileSync('C:/Users/yangu/Desktop/viiyong/bommatch/main.js', 'utf8');
+if (!src.includes("require('./filter-core.js')")) throw new Error('main.js 未接线 filter-core.js');
+if (!src.includes("ipcMain.handle('filter-products-multi'")) throw new Error('main.js 丢失 filter-products-multi handler');
+if (!src.includes("ipcMain.handle('filter-products'")) throw new Error('main.js 丢失 filter-products handler');
 
-// 提取 cleanFeatures 函数
-const cfMatch = src.match(/function cleanFeatures\(html\) \{[\s\S]*?\n\}/);
-if (!cfMatch) throw new Error('cleanFeatures 未找到');
-eval(cfMatch[0]);
-
-// 提取 normalizeModelInput（字母 O→0 + NP0/NPO→C0G 输入归一，handler 内部调用）
-const nmMatch = src.match(/function normalizeModelInput\(s\) \{[\s\S]*?\n\}/);
-if (!nmMatch) throw new Error('normalizeModelInput 未找到');
-eval(nmMatch[0]);
-
-// mock ipcMain，捕获 handler
-const handlers = {};
-const ipcMain = { handle: (ch, fn) => { handlers[ch] = fn; } };
-const srcHandler = src.match(/ipcMain\.handle\('filter-products-multi'[\s\S]*?\n\}\);/);
-if (!srcHandler) throw new Error('handler 未找到');
-eval(srcHandler[0]);
-
-const fn = handlers['filter-products-multi'];
+// 与 IPC handler 同参签名（event 仅兼容旧调用形态）
+const fn = (event, { products, names, series, exactOnly }) => filterProductsMulti(products, names, series, exactOnly);
 
 // 构造测试产品库
 const products = {
@@ -165,6 +156,29 @@ function check(name, cond) {
   check('非法系列值忽略', r.data.length === 1 && r.data[0].productName === 'T106K1206X7T100N2P');
   r = await fn(event, { products, names: ['T106K1206X7T100N2P'], series: [] });
   check('空系列不过滤', r.data.length === 1 && r.data[0].productName === 'T106K1206X7T100N2P');
+
+  // 17. 特点列筛选（2026-12-23 钦命改整串组合）：选项与过滤均为完整特点字符串，不拆单特点
+  const appSrc = fs.readFileSync('C:/Users/yangu/Desktop/viiyong/bommatch/mobile/app.js', 'utf8');
+  check('移动端特点列定义不拆单特点（无 features.split）',
+    (appSrc.match(/features.*split\(['"]、['"]\)/g) || []).length === 0 &&
+    (appSrc.match(/\{ k: 'features', t: '特点', get: r => FC\.cleanFeatures\(r\.features\) \}/g) || []).length === 2);
+  const featRows = [
+    { features: '<span>AEC-Q200</span><span>弯曲裂纹</span><span>软端子</span><span>RoHS</span><span>REACH</span>' },
+    { features: 'AEC-Q200、RoHS、REACH' },
+    { features: 'RoHS、REACH' },
+    { features: 'AEC-Q200、RoHS、REACH' }
+  ];
+  const featCol = { k: 'features', t: '特点', get: r => cleanFeatures(r.features) };
+  const featVals = columnValues(featRows, featCol, '');
+  check('特点选项 = 3 组完整组合串（与数据逐字一致，计数正确）',
+    featVals.length === 3 &&
+    featVals.some(v => v.k === 'AEC-Q200、弯曲裂纹、软端子、RoHS、REACH' && v.n === 1) &&
+    featVals.some(v => v.k === 'AEC-Q200、RoHS、REACH' && v.n === 2) &&
+    featVals.some(v => v.k === 'RoHS、REACH' && v.n === 1));
+  check('特点整串精确过滤（选 AEC-Q200、RoHS、REACH → 2 行）',
+    applyColFilters(featRows, { features: ['AEC-Q200、RoHS、REACH'] }, [featCol]).length === 2);
+  check('特点同列多组合 OR（两组齐全 → 3 行）',
+    applyColFilters(featRows, { features: ['AEC-Q200、RoHS、REACH', 'AEC-Q200、弯曲裂纹、软端子、RoHS、REACH'] }, [featCol]).length === 3);
 
   console.log(`\n结果: ${pass} pass / ${fail} fail`);
   process.exit(fail > 0 ? 1 : 0);

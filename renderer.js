@@ -1,6 +1,8 @@
 // 渲染进程主逻辑
 const { ipcRenderer, shell, clipboard } = require('electron');
 const matcherCore = require('./matcher-core.js');
+const filterCore = require('./filter-core.js');
+const copyFormatCore = require('./copy-format-core.js');
 const resistorMatcher = require('./matcher-resistor.js');
 const { splitInputLines } = require('./utils.js');
 
@@ -421,39 +423,11 @@ Vue.component('results-table', {
   }
 });
 
-// ============ 复制格式（模板化「复制详细信息」） ============
-// 模板 = 字段胶囊序列（tokens）+ 分隔符（sep）+ 风格开关；tokens 中 'ARROW' 表示推导符「==》」
-// 字段定义：id → 标签（取值逻辑见 getCopyFieldVal）
-const COPY_FIELD_DEFS = [
-  { id: 'ccap',  label: '类别码' },
-  { id: 'model', label: '产品型号' },
-  { id: 'input', label: '输入型号' },
-  { id: 'cap',   label: '容值' },
-  { id: 'tol',   label: '精度' },
-  { id: 'volt',  label: '电压' },
-  { id: 'temp',  label: '介质' },
-  { id: 'size',  label: '封装' },
-  { id: 'spec',  label: '规格书链接' }
-];
-
-// 内置预设（example 供菜单悬停提示；ERP 系列预设自带大写容值 + SMD 封装前缀风格）
-const COPY_BUILT_IN_PRESETS = [
-  { id: 'modelSpec',  name: '型号/规格',     sep: '/', capUpper: false, sizeSmd: false, tokens: ['model', 'size', 'temp', 'cap', 'tol', 'volt'], example: 'T225K0402X5R100NCT/0402/X5R/2.2uF/±10%/10V' },
-  { id: 'spec',       name: '规格',          sep: '/', capUpper: false, sizeSmd: false, tokens: ['size', 'temp', 'cap', 'tol', 'volt'], example: '0402/X5R/2.2uF/±10%/10V' },
-  { id: 'spec2model', name: '规格==》型号',  sep: '/', capUpper: false, sizeSmd: false, tokens: ['size', 'temp', 'cap', 'tol', 'volt', 'ARROW', 'model'], example: '0402/X5R/2.2uF/±10%/10V==》T225K0402X5R100NCT' },
-  { id: 'erpLookup',  name: 'ERP反查',       sep: ',', capUpper: true,  sizeSmd: true,  tokens: ['ccap', 'cap', 'tol', 'volt', 'temp', 'size', 'ARROW', 'model'], example: 'CCAP,2.2UF,±10%,10V,X5R,SMD0402==》T225K0402X5R100NCT' },
-  { id: 'erpFull',    name: 'ERP全字段',     sep: ',', capUpper: true,  sizeSmd: true,  tokens: ['ccap', 'cap', 'tol', 'volt', 'temp', 'size', 'model'], example: 'CCAP,2.2UF,±10%,10V,X5R,SMD0402,T225K0402X5R100NCT' },
-  { id: 'origDesc',   name: '原描述',        sep: ',', capUpper: true,  sizeSmd: true,  tokens: ['ccap', 'cap', 'tol', 'volt', 'temp', 'size'], example: 'CCAP,2.2UF,±10%,10V,X5R,SMD0402' },
-  { id: 'modelInput', name: '型号/输入型号', sep: '/', capUpper: false, sizeSmd: false, tokens: ['model', 'input'], example: 'T225K0402X5R100NCT/输入的原型号' }
-];
-
-// 用户复制格式配置的 localStorage 读写（lastId=上次使用的预设；custom=自定义预设；hiddenBuiltIn=被删除的内置预设 id）
-function loadCopyCfg() {
-  try { return JSON.parse(localStorage.getItem('bommatch_copy_cfg')) || {}; } catch (e) { return {}; }
-}
-function saveCopyCfg(lastId, custom, hiddenBuiltIn) {
-  localStorage.setItem('bommatch_copy_cfg', JSON.stringify({ lastId: lastId, custom: custom, hiddenBuiltIn: hiddenBuiltIn || [] }));
-}
+// ============ 复制格式（模板化「复制详细信息」，共享核心 copy-format-core.js） ============
+const COPY_FIELD_DEFS = copyFormatCore.COPY_FIELD_DEFS;
+const COPY_BUILT_IN_PRESETS = copyFormatCore.COPY_BUILT_IN_PRESETS;
+const loadCopyCfg = () => copyFormatCore.loadCopyCfg(localStorage);
+const saveCopyCfg = (lastId, custom, hiddenBuiltIn) => copyFormatCore.saveCopyCfg(localStorage, lastId, custom, hiddenBuiltIn);
 
 new Vue({
   el: '#app',
@@ -1188,7 +1162,7 @@ new Vue({
 
     // 补全规格书 URL（FileUrl 是相对路径）
     specFullUrl(url) {
-      return url.startsWith('http') ? url : 'https://www.viiyong.com' + url;
+      return copyFormatCore.specFullUrl(url);
     },
 
     // 型号筛选表格勾选变化
@@ -1336,64 +1310,15 @@ new Vue({
       this.$message.success(msg);
     },
 
-    // ---- 模板化复制：字段取值 / 模板填充 / 按预设复制 ----
-
-    // 单字段取值（r=结果行，cfg=格式配置）。空值一律返回 ''，由模板填充时自动省略
+    // ---- 模板化复制：字段取值 / 模板填充 / 按预设复制（委托 copy-format-core.js） ----
     getCopyFieldVal(id, row, cfg) {
-      switch (id) {
-        case 'ccap':  return 'CCAP';
-        case 'model': return row.productName || (row.unmatched ? '暂无匹配' : '');
-        case 'input': return row.inputName || '';
-        case 'cap': {
-          const v = row.capacity || '';
-          return cfg && cfg.capUpper ? v.toUpperCase() : v;
-        }
-        case 'tol':   return row.capacityDeviation || '';
-        case 'volt':  return (row.voltage !== undefined && row.voltage !== null && row.voltage !== '') ? row.voltage + 'V' : '';
-        case 'temp':  return String(row.tempCharacteristics || '').split('(')[0];
-        case 'size': {
-          const v = String(row.size || '').split('/')[0];
-          return (cfg && cfg.sizeSmd && v) ? 'SMD' + v : v;
-        }
-        case 'spec': {
-          // 规格书链接：域名补全后按分隔符连接（多份规格书一行内全给）；无规格书返回空（自动省略）
-          return (row.specs || [])
-            .map(s => s && s.FileUrl ? this.specFullUrl(s.FileUrl) : '')
-            .filter(Boolean)
-            .join(cfg.sep);
-        }
-        default: return '';
-      }
+      return copyFormatCore.getCopyFieldVal(id, row, cfg);
     },
-
-    // 模板填充：相邻字段间用 sep 连接；'ARROW' 输出「==》」且两侧不加 sep；空段自动省略；
-    // 字段为空导致推导符悬空时（行尾/行首）清理掉
     fillCopyTemplate(cfg, row) {
-      const groups = [];
-      let group = [];
-      const flush = () => {
-        const s = group.filter(v => v !== '').join(cfg.sep);
-        if (s) groups.push(s);
-        group = [];
-      };
-      for (const t of cfg.tokens) {
-        if (t === 'ARROW') { flush(); groups.push('ARROW'); }
-        else group.push(this.getCopyFieldVal(t, row, cfg));
-      }
-      flush();
-      let line = '';
-      groups.forEach((g, i) => {
-        if (g === 'ARROW') { line += '==》'; return; }
-        if (line && line.slice(-3) !== '==》') line += cfg.sep;
-        line += g;
-      });
-      return line.replace(/==》$/, '').replace(/^==》/, '');
+      return copyFormatCore.fillCopyTemplate(cfg, row);
     },
-
-    // 按 id 查预设（内置 + 自定义）
     findCopyPreset(id) {
-      return COPY_BUILT_IN_PRESETS.find(p => p.id === id) ||
-             this.copyCustomPresets.find(p => p.id === id) || null;
+      return copyFormatCore.findCopyPreset(id, this.copyCustomPresets);
     },
 
     // 记住上次使用的预设（下次点「复制详细信息」直接按它复制）
@@ -1410,17 +1335,15 @@ new Vue({
         this.$message.warning('请先勾选要复制的行');
         return;
       }
-      const rowSep = preset.rowSep === 't' ? '\t' : '\n';
-      const lines = this.specSelectedRows.map(r => this.fillCopyTemplate(preset, r)).filter(Boolean);
-      if (lines.length === 0) {
+      const out = copyFormatCore.copyRowsText(preset, this.specSelectedRows);
+      if (out.lines.length === 0) {
         this.$message.warning('勾选的行没有可复制的信息');
         return;
       }
-      clipboard.writeText(lines.join(rowSep));
+      clipboard.writeText(out.text);
       this.setCopyLast(id);
-      const unmatched = this.specSelectedRows.filter(r => r.unmatched).length;
-      let msg = `已复制 ${lines.length} 行（格式：${preset.name}）`;
-      if (unmatched > 0) msg += `，含 ${unmatched} 行暂无匹配`;
+      let msg = `已复制 ${out.lines.length} 行（格式：${preset.name}）`;
+      if (out.unmatched > 0) msg += `，含 ${out.unmatched} 行暂无匹配`;
       this.$message.success(msg);
     },
 
@@ -1636,6 +1559,7 @@ new Vue({
     // ============ 型号筛选功能 ============
 
     // 解析产品型号文本并自动填充筛选条件
+    // 2026-12-21 解析与回填映射搬移至 filter-core.js（parseModelText + backfillFormFromSpec，移动端同源直引），此处仅做 UI 编排
     parseAndFill() {
       const text = this.filterForm.productName;
       if (!text || text.trim() === '') {
@@ -1644,26 +1568,7 @@ new Vue({
       }
 
       try {
-        // 判断输入是否为产品型号（以A/T/B/V开头，容量码可含R表示小数点，如5R6=5.6pF）
-        const trimmedText = text.trim().toUpperCase();
-        const isProductName = /^[ATBV][\dR]{3}[A-Z]\d{4}/.test(trimmedText);
-
-        let spec = null;
-
-        if (isProductName) {
-          // 尝试使用 parseProductName 解析产品型号
-          spec = matcherCore.parseProductName(text);
-        }
-
-        // 如果微容型号解析失败，尝试其他品牌MLCC型号解析（国巨/风华/火炬/村田）
-        if (!spec) {
-          spec = matcherCore.parseOtherBrandMlcc(text);
-        }
-
-        // 如果产品型号解析失败，尝试使用宽松解析提取规格字段
-        if (!spec) {
-          spec = matcherCore.parseDescLoose(text);
-        }
+        const spec = filterCore.parseModelText(text);
 
         if (!spec) {
           this.lastParseResult = null;
@@ -1671,136 +1576,13 @@ new Vue({
           return false;
         }
 
-        // 解析成功，自动填充各个筛选项
-
-        // 1. 系列选择（仅产品型号解析才有）
-        if (spec.series) {
-          const seriesLabel = spec.series;
-          if (!this.filterForm.series.includes(seriesLabel)) {
-            this.filterForm.series = [seriesLabel];
-          }
-        }
-
-        // 2. 尺寸代码映射
-        const sizeMap = {
-          '0201': '0201/0603M',
-          '0402': '0402/1005M',
-          '0603': '0603/1608M',
-          '0805': '0805/2012M',
-          '1206': '1206/3216M',
-          '1210': '1210/3225M',
-          '2220': '2220/5750M'
-        };
-
-        if (spec.size) {
-          // 如果 size 已经是完整格式（如 "1210/3225M"），直接使用
-          if (spec.size.includes('/')) {
-            if (!this.filterForm.sizes.includes(spec.size)) {
-              this.filterForm.sizes = [spec.size];
-            }
-          } else {
-            const sizeLabel = sizeMap[spec.size] || null;
-            if (sizeLabel && !this.filterForm.sizes.includes(sizeLabel)) {
-              this.filterForm.sizes = [sizeLabel];
-            }
-          }
-        }
-
-        // 3. 温度特性映射
-        const tempMap = {
-          'C0G': 'C0G',
-          'X5R': 'X5R',
-          'X6S': 'X6S',
-          'X6T': 'X6T',
-          'X7R': 'X7R',
-          'X7S': 'X7S',
-          'X7T': 'X7T',
-          'X8G': 'X8G',
-          'X8L': 'X8L',
-          'X3H': 'X3H'
-        };
-
-        if (spec.temp) {
-          const tempLabel = tempMap[spec.temp] || null;
-          if (tempLabel && !this.filterForm.temps.includes(tempLabel)) {
-            this.filterForm.temps = [tempLabel];
-          }
-        }
-
-        // 4. 容量值和单位转换（回填固定走精确模式）
-        if (spec.cap !== null) {
-          const capPf = spec.cap;
-          this.filterForm.capacityMode = 'exact';
-          // 根据大小选择合适的单位显示
-          if (capPf >= 1e6) {
-            // >= 1uF，显示 uF
-            this.filterForm.capacityValue = (capPf / 1e6).toString();
-            this.filterForm.capacityUnit = 'uF';
-          } else if (capPf >= 1e3) {
-            // >= 1nF，显示 nF
-            this.filterForm.capacityValue = (capPf / 1e3).toString();
-            this.filterForm.capacityUnit = 'nF';
-          } else {
-            // < 1nF，显示 pF
-            this.filterForm.capacityValue = capPf.toString();
-            this.filterForm.capacityUnit = 'pF';
-          }
-        }
-
-        // 5. 偏差映射
-        const devMap = {
-          '±0.05pF': '±0.05pF',
-          '±0.1pF': '±0.1pF',
-          '±0.25pF': '±0.25pF',
-          '±0.5pF': '±0.5pF',
-          '±1%': '±1%',
-          '±2%': '±2%',
-          '±5%': '±5%',
-          '±10%': '±10%',
-          '±20%': '±20%'
-        };
-
-        if (spec.dev) {
-          const devLabel = devMap[spec.dev] || null;
-          if (devLabel && !this.filterForm.deviations.includes(devLabel)) {
-            this.filterForm.deviations = [devLabel];
-          }
-        }
-
-        // 6. 电压值（回填固定走精确模式）
-        if (spec.volt !== null) {
-          this.filterForm.voltageMode = 'exact';
-          this.filterForm.voltageValue = spec.volt.toString();
-        }
-
-        // 7. 软端子标记（村田 GCJ 系列 = 车规软端子，自动点亮软端子开关，
-        //    筛选时经产品特点「软端子」过滤，只命中微容 S 尾软端子料）
-        //    双向同步：GCJ 开、非 GCJ 关——防止上次解析 GCJ 后开关残留，
-        //    把非抗震的标准端子型号（GCM/GRT）也按软端子筛（2026-11-17 皇上纠错）
-        this.filterForm.softTerminal = !!spec.softTermination;
-
-        // 存解析结果快照（「复制解析结果」用；须在清空输入框之前。
-        // 容值/电压直接取上方回填后的表单显示值，口径天然一致；未解析出的字段不取旧值）
-        this.lastParseResult = {
-          size: spec.size || '',
-          temp: spec.temp || '',
-          cap: (spec.cap !== null && spec.cap !== undefined) ? (this.filterForm.capacityValue + this.filterForm.capacityUnit) : '',
-          dev: spec.dev || '',
-          volt: (spec.volt !== null && spec.volt !== undefined) ? (this.filterForm.voltageValue + 'V') : ''
-        };
+        // 解析成功，自动填充各个筛选项（映射语义与搬移前逐字段一致）
+        const { patch, identified, snapshot } = filterCore.backfillFormFromSpec(spec, this.filterForm);
+        Object.assign(this.filterForm, patch);
+        this.lastParseResult = snapshot;
 
         // 清空输入框
         this.filterForm.productName = '';
-
-        // 统计已识别的字段
-        const identified = [];
-        if (spec.series) identified.push('系列');
-        if (spec.size) identified.push('尺寸');
-        if (spec.temp) identified.push('介质');
-        if (spec.cap !== null && spec.cap !== undefined) identified.push('容量');
-        if (spec.dev) identified.push('偏差');
-        if (spec.volt !== null && spec.volt !== undefined) identified.push('电压');
-        if (spec.softTermination) identified.push('软端子');
 
         if (identified.length > 0) {
           this.$message.success(`解析成功，已填充: ${identified.join('、')}`);
