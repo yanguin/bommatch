@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.util.Base64;
@@ -32,6 +33,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -184,10 +188,44 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** JS 桥调用来源校验：当前页面必须仍为 APK 内置 https 源 */
+    /** JS 桥调用来源校验：当前页面必须仍为 APK 内置 https 源（仅可在主线程调用，web.getUrl 是 WebView 方法） */
     private boolean isTrustedOrigin() {
         String cur = web == null ? null : web.getUrl();
         return cur != null && cur.startsWith(APP_PAGE_PREFIX);
+    }
+
+    /**
+     * @JavascriptInterface 运行在 JavaBridge 线程，禁止直接调用任何 WebView 方法。
+     * 切回主线程取当前 URL 并同步等待结果，超时按不可信处理。
+     */
+    private boolean isTrustedOriginFromBridge() {
+        if (Looper.myLooper() == Looper.getMainLooper()) return isTrustedOrigin();
+        final AtomicReference<String> ref = new AtomicReference<>();
+        final CountDownLatch latch = new CountDownLatch(1);
+        runOnUiThread(() -> {
+            try {
+                ref.set(web == null ? null : web.getUrl());
+            } finally {
+                latch.countDown();
+            }
+        });
+        try {
+            if (!latch.await(2, TimeUnit.SECONDS)) return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        String cur = ref.get();
+        return cur != null && cur.startsWith(APP_PAGE_PREFIX);
+    }
+
+    /** 异常文案压成单行并限长，防 Java 堆栈灌入 UI 提示栏 */
+    private static String briefErr(Throwable e) {
+        if (e == null) return "未知错误";
+        String msg = e.getMessage();
+        if (msg == null || msg.isEmpty()) return e.getClass().getSimpleName();
+        String oneLine = msg.replaceAll("[\\r\\n\\t]+", " ").trim();
+        return oneLine.length() > 160 ? oneLine.substring(0, 160) : oneLine;
     }
 
     /** 文件名消毒：去路径分隔符/控制字符，防连续点，限长 120 */
@@ -279,7 +317,7 @@ public class MainActivity extends Activity {
                     os.flush();
                 }
             } catch (Exception e) {
-                err = e.getMessage() == null ? "下载失败" : e.getMessage();
+                err = "下载失败：" + briefErr(e);
             }
             notifySpecProgress(i + 1, n, pct(i + 1, n, 0), name, err == null ? "已完成" : "失败");
             try {
@@ -397,7 +435,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void pickSpecSave(String tasksJson) {
             try {
-                if (!isTrustedOrigin()) {
+                if (!isTrustedOriginFromBridge()) {
                     notifySpecSave(new JSONArray(), "非法调用来源");
                     return;
                 }
@@ -437,17 +475,17 @@ public class MainActivity extends Activity {
                     } catch (Exception e) {
                         pendingSpecNames = null;
                         pendingSpecUrls = null;
-                        notifySpecSave(new JSONArray(), "无法打开文件选择器：" + e.getMessage());
+                        notifySpecSave(new JSONArray(), "无法打开文件选择器：" + briefErr(e));
                     }
                 });
             } catch (Exception e) {
-                notifySpecSave(new JSONArray(), "保存参数无效：" + e.getMessage());
+                notifySpecSave(new JSONArray(), "保存参数无效：" + briefErr(e));
             }
         }
 
         @JavascriptInterface
         public String saveFile(String name, String base64) {
-            if (!isTrustedOrigin()) return "保存失败：非法调用来源";
+            if (!isTrustedOriginFromBridge()) return "保存失败：非法调用来源";
             try {
                 if (base64 == null || base64.length() > MAX_BASE64_LEN) return "保存失败：文件内容过大";
                 byte[] data = Base64.decode(base64, Base64.DEFAULT);
@@ -474,7 +512,7 @@ public class MainActivity extends Activity {
                 }
                 return "OK:" + out.getAbsolutePath();
             } catch (Exception e) {
-                return "保存失败：" + e.getMessage();
+                return "保存失败：" + briefErr(e);
             }
         }
     }
