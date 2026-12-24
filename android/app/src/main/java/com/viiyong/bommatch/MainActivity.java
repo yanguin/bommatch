@@ -82,6 +82,13 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                // 官网详情页 / 签名 PDF 由 Java 原生抓取并补 CORS 响应头（2026-12-24）：
+                // appassets 源下 WebView fetch 官网会因缺 Access-Control-Allow-Origin 报 "Failed to fetch"，
+                // 亦兜底 JS 桥未就绪时的浏览器下载路径；仍受 isAllowedUrl 白名单与字节上限约束。
+                String target = request.getUrl() == null ? "" : request.getUrl().toString();
+                if (isAllowedUrl(target) && !"POST".equalsIgnoreCase(request.getMethod())) {
+                    return proxyAllowedRequest(target);
+                }
                 return assetLoader.shouldInterceptRequest(request.getUrl());
             }
 
@@ -155,6 +162,26 @@ public class MainActivity extends Activity {
         if (!"http".equals(scheme) && !"https".equals(scheme)) return false;
         if (u.getUserInfo() != null) return false;
         return "viiyong.com".equals(host) || host.endsWith(".viiyong.com");
+    }
+
+    /** 官网资源同源代理：补 CORS 头，使 appassets 源下 fetch 详情页与签名 PDF 不再因跨源被拒。 */
+    private static WebResourceResponse proxyAllowedRequest(String url) {
+        final boolean pdf = url.toLowerCase().contains(".pdf");
+        final String mime = pdf ? "application/pdf" : "text/html; charset=utf-8";
+        final java.util.Map<String, String> headers = new java.util.HashMap<>();
+        headers.put("Access-Control-Allow-Origin", APP_ORIGIN);
+        headers.put("Access-Control-Allow-Methods", "GET, OPTIONS");
+        headers.put("Access-Control-Allow-Headers", "*");
+        headers.put("Cache-Control", "no-store");
+        try {
+            byte[] bytes = httpGetBytes(url, 15000, pdf ? MAX_DOWNLOAD_BYTES : MAX_HTML_BYTES, null);
+            return new WebResourceResponse(mime, "UTF-8", 200, "OK", headers,
+                    new java.io.ByteArrayInputStream(bytes));
+        } catch (Exception e) {
+            String msg = e.getMessage() == null ? "代理请求失败" : e.getMessage();
+            return new WebResourceResponse("text/plain; charset=utf-8", "UTF-8", 502, "Bad Gateway", headers,
+                    new java.io.ByteArrayInputStream(msg.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        }
     }
 
     /** JS 桥调用来源校验：当前页面必须仍为 APK 内置 https 源 */
@@ -369,11 +396,11 @@ public class MainActivity extends Activity {
     private class FileBridge {
         @JavascriptInterface
         public void pickSpecSave(String tasksJson) {
-            if (!isTrustedOrigin()) {
-                notifySpecSave(new JSONArray(), "非法调用来源");
-                return;
-            }
             try {
+                if (!isTrustedOrigin()) {
+                    notifySpecSave(new JSONArray(), "非法调用来源");
+                    return;
+                }
                 if (tasksJson == null || tasksJson.length() > MAX_TASKS_JSON_LEN) throw new Exception("保存参数过大");
                 final JSONArray arr = new JSONArray(tasksJson);
                 final int n = arr.length();

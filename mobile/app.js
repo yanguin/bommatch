@@ -899,8 +899,9 @@ new Vue({
         if (!(allowed && allowed(signed))) throw new Error('签名 PDF 链接不在允许域名内');
         return signed;
       } catch (e) {
+        const raw = e && e.message ? e.message : '跨源读取被拒（浏览器环境，请在 APK 内下载）';
         this._lastSpecResolveErr = e && e.name === 'AbortError' ? '解析超时'
-          : (e && e.message ? e.message : '跨源读取被拒（浏览器环境，请在 APK 内下载）');
+          : (/failed to fetch/i.test(raw) ? '详情页跨源读取被拒（' + raw + '）' : raw);
         return '';
       }
     },
@@ -925,7 +926,10 @@ new Vue({
     // 回调必须挂在 window 上供 MainActivity.evaluateJavascript 调用（实例属性 _specSaveCb 会导致回调丢失、永远「下载中」）
     pickSpecSaveAndroid(tasks) {
       const bridge = window.AndroidBridge;
-      if (!bridge || typeof bridge.pickSpecSave !== 'function') return Promise.resolve(false);
+      if (!bridge || typeof bridge.pickSpecSave !== 'function') {
+        this._lastSpecResolveErr = '原生保存桥未注入';
+        return Promise.resolve(false);
+      }
       const vm = this;
       return new Promise(resolve => {
         let settled = false;
@@ -966,6 +970,7 @@ new Vue({
         try { bridge.pickSpecSave(JSON.stringify(tasks)); }
         catch (e) {
           settled = true; cleanup();
+          vm._lastSpecResolveErr = '原生保存桥调用异常：' + (e && e.message ? e.message : String(e));
           resolve(false);
         }
       });
@@ -978,14 +983,16 @@ new Vue({
       this.ffDownloading = true;
       this.ffDlStart(tasks.length, '等待选择保存位置…');
       try {
-        if (await this.pickSpecSaveAndroid(tasks)) return;
+        const bridgeOk = await this.pickSpecSaveAndroid(tasks);
+        if (bridgeOk) return;
+        const bridgeErr = this._lastSpecResolveErr || '';
         // 浏览器：解析签名 PDF → blob → a[download] 触发浏览器「另存为」，失败如实提示不打开页面
         let ok = 0, fail = 0, firstErr = '';
         for (const t of tasks) {
           this.ffDlProgress(ok + fail, tasks.length, Math.round((ok + fail) * 100 / tasks.length), '下载中… · ' + t.saveName);
           try {
             const pdfUrl = await this.resolveSpecPdfUrl(t.url);
-            if (!pdfUrl) throw new Error('无法获取规格书 PDF 链接（' + (this._lastSpecResolveErr || '跨源读取被拒，请在 APK 内下载') + '）');
+            if (!pdfUrl) throw new Error('无法获取规格书 PDF 链接（' + (this._lastSpecResolveErr || bridgeErr || '跨源读取被拒，请在 APK 内下载') + '）');
             const ctl = new AbortController();
             const timer = setTimeout(() => ctl.abort(), 20000);
             const res = await fetch(pdfUrl, { signal: ctl.signal });
