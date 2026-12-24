@@ -877,22 +877,32 @@ new Vue({
     },
     // 官网详情页（/product/PR-xxxxx）→ 当日签名 PDF 链接（与桌面 main.js resolveSpecPdfUrl 同规则）
     async resolveSpecPdfUrl(url) {
+      this._lastSpecResolveErr = '';
       if (!url) return '';
       const allowed = window.CFC ? window.CFC.isAllowedSpecUrl : null;
       if (!/\/product\//.test(url)) return (allowed && allowed(url)) ? url : '';
       const pathPart = url.startsWith('/') ? url : new URL(url).pathname;
-      if (!/^\/product\/[A-Za-z0-9_-]+$/.test(pathPart)) return '';
+      if (!/^\/product\/[A-Za-z0-9_-]+$/.test(pathPart)) {
+        this._lastSpecResolveErr = '详情页路径格式无效';
+        return '';
+      }
       try {
         const ctl = new AbortController();
         const timer = setTimeout(() => ctl.abort(), 15000);
         const res = await fetch('https://www.viiyong.com' + pathPart, { signal: ctl.signal });
         clearTimeout(timer);
-        if (!res.ok) return '';
+        if (!res.ok) throw new Error('详情页 HTTP ' + res.status);
         const html = await res.text();
         const m = html.match(/https?:\/\/[^"'\s\\]+\/datasheet\/[^"'\s\\]+\.pdf(\?[^"'\s\\]*)?/i);
         const signed = m ? m[0].replace(/&amp;/g, '&') : '';
-        return (allowed && allowed(signed)) ? signed : '';
-      } catch (e) { return ''; }
+        if (!signed) throw new Error('详情页未包含签名 PDF 链接');
+        if (!(allowed && allowed(signed))) throw new Error('签名 PDF 链接不在允许域名内');
+        return signed;
+      } catch (e) {
+        this._lastSpecResolveErr = e && e.name === 'AbortError' ? '解析超时'
+          : (e && e.message ? e.message : '跨源读取被拒（浏览器环境，请在 APK 内下载）');
+        return '';
+      }
     },
     // 下载提示栏：实时进度 + 成功/失败状态
     ffDlStart(total, msg) {
@@ -975,7 +985,7 @@ new Vue({
           this.ffDlProgress(ok + fail, tasks.length, Math.round((ok + fail) * 100 / tasks.length), '下载中… · ' + t.saveName);
           try {
             const pdfUrl = await this.resolveSpecPdfUrl(t.url);
-            if (!pdfUrl) throw new Error('无法获取规格书 PDF 链接');
+            if (!pdfUrl) throw new Error('无法获取规格书 PDF 链接（' + (this._lastSpecResolveErr || '跨源读取被拒，请在 APK 内下载') + '）');
             const ctl = new AbortController();
             const timer = setTimeout(() => ctl.abort(), 20000);
             const res = await fetch(pdfUrl, { signal: ctl.signal });

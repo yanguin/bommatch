@@ -297,13 +297,14 @@ public class MainActivity extends Activity {
 
     /** 官网详情页 /product/<ID> → 当日签名 PDF 链接（与桌面 main.js resolveSpecPdfUrl 同规则）。 */
     private static String resolvePdfUrlNative(String url) throws Exception {
-        if (!isAllowedUrl(url)) return null;
+        if (!isAllowedUrl(url)) throw new Exception("详情页链接不在允许域名内");
         if (!url.contains("/product/")) return url;
         String html = new String(httpGetBytes(url, 15000, MAX_HTML_BYTES, null), "UTF-8");
         Matcher m = Pattern.compile("https?://[^\"'\\s\\\\]+/datasheet/[^\"'\\s\\\\]+\\.pdf(\\?[^\"'\\s\\\\]*)?").matcher(html);
-        if (!m.find()) return null;
+        if (!m.find()) throw new Exception("详情页未包含签名 PDF 链接");
         String found = m.group(0).replace("&amp;", "&");
-        return isAllowedUrl(found) ? found : null;
+        if (!isAllowedUrl(found)) throw new Exception("签名 PDF 链接不在允许域名内");
+        return found;
     }
 
     private interface DownloadProgress {
