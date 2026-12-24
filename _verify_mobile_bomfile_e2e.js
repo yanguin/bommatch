@@ -87,11 +87,36 @@ async function main() {
   await page.goto('http://127.0.0.1:' + PORT + '/mobile/index.html', { waitUntil: 'domcontentloaded' });
   ok('首页就绪（微容 22,471 条）', await waitText('22,471 条', 30000));
   await page.click('.nav button:has-text("BOM 匹配")');
-  ok('BOM 页默认文件模式（选择文件按钮）', await waitText('选择 Excel / CSV 文件'));
+  ok('BOM 页仅文件选择入口（选择文件按钮）', await waitText('选择 Excel / CSV 文件'));
+  ok('BOM 页无「粘贴文本」入口/模式切换/textarea', await page.evaluate(() => {
+    const p = document.querySelector('.panel');
+    return !!p && !p.textContent.includes('粘贴文本') && !p.querySelector('.seg.mini') && !p.querySelector('textarea');
+  }));
+  ok('文件选择按钮可见', await page.locator('.panel button.go:has-text("选择 Excel / CSV 文件")').isVisible());
+
+  // 2026-12-23 布局对齐：开始匹配移出输入面板，固定在底部 .ffbar（与型号筛选多型号页同款）
+  const barStyle = () => page.evaluate(() => {
+    const bar = document.querySelector('.ffbar'), btn = bar && bar.querySelector('.go');
+    if (!bar || !btn) return null;
+    const c = getComputedStyle(bar), bc = getComputedStyle(btn);
+    return {
+      pos: c.position, bottom: c.bottom, maxW: c.maxWidth, pad: c.padding, z: c.zIndex,
+      bg: bc.backgroundColor, radius: bc.borderRadius, font: bc.fontSize, weight: bc.fontWeight, btnPad: bc.padding,
+      text: btn.textContent.trim(),
+      inPanel: !!document.querySelector('.panel') && document.querySelector('.panel').textContent.includes('开始匹配')
+    };
+  });
+  const bomBar = await barStyle();
+  ok('开始匹配位于底部固定操作条且不在输入面板内', bomBar && bomBar.text.includes('开始匹配') && !bomBar.inPanel && bomBar.pos === 'fixed' && bomBar.bottom === '0px');
+  ok('未选文件时开始匹配禁用', await page.locator('.ffbar .go:has-text("开始匹配")').isDisabled());
 
   // 上传测试簿（PLMTITLE 表头 + 重复/空描述/未解析 + 第二个 sheet 无规格列）
   await page.setInputFiles('input[type=file]', { name: 'bom测试.xlsx', mimeType: 'application/octet-stream', buffer: buildWorkbook() });
   ok('匹配完成（9 卡统计出现）', await waitText('成功解析', 30000));
+  ok('匹配完成后底部由 .actions 接管（无双条重叠）', await page.evaluate(() => {
+    const a = document.querySelector('.actions');
+    return !document.querySelector('.ffbar') && !!a && getComputedStyle(a).position === 'fixed';
+  }));
 
   // 统计口径（与桌面 matchSingleSheet 一致：total=5, duplicate=1, empty=1, unparse=1）
   ok('数据行 = 5', (await statVal('数据行')) === 5);
@@ -145,6 +170,15 @@ async function main() {
   // 导出 Excel（浏览器路径 a[download]，无异常即可）
   await page.click('.actions button:has-text("导出 Excel")');
   ok('导出 Excel 无报错', await waitText('已导出 BOM匹配结果.xlsx'));
+
+  // 与型号筛选多型号页同款按钮逐项比对样式（容器/按钮）
+  await page.click('.top .back');
+  await page.click('.nav button:has-text("型号筛选")');
+  await page.click('.seg button:has-text("多型号")');
+  const multiBar = await barStyle();
+  const styleKeys = ['pos', 'bottom', 'maxW', 'pad', 'z', 'bg', 'radius', 'font', 'weight', 'btnPad'];
+  const styleDiff = multiBar ? styleKeys.filter(k => bomBar[k] !== multiBar[k]) : ['NO_BAR'];
+  ok('与多型号页「开始匹配」底部条样式逐项一致' + (styleDiff.length ? '（差异：' + styleDiff.join(',') + '）' : ''), styleDiff.length === 0);
 
   ok('console 错误 = 0', consoleErrors.length === 0);
   if (consoleErrors.length) console.log('console 错误明细:\n' + consoleErrors.join('\n'));

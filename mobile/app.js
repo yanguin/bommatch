@@ -8,6 +8,46 @@
 // applyLibUpdate 内强茂段的实现原样保留，无需任何代码改动。
 const QM_LIB_UPDATE_PAUSED = true;
 
+// 数据版本比较（逐段数值比较，修复 Number('1.4.8')=NaN 恒判需更新；支持 -alpha.3 预发布段）
+// 返回值：1=a 更新，-1=a 更旧，0=相等；任一方为空按 0 处理（首次检查视为发现新版本）
+function compareDataVersions(a, b) {
+  const split = v => {
+    const s = String(v == null ? '' : v).trim().replace(/^[vV]/, '');
+    const dash = s.indexOf('-');
+    const core = dash >= 0 ? s.slice(0, dash) : s;
+    const pre = dash >= 0 ? s.slice(dash + 1).split('.') : null;
+    return { nums: core.split('.').map(x => /^\d+$/.test(x) ? Number(x) : NaN), pre };
+  };
+  const x = split(a), y = split(b);
+  const n = Math.max(x.nums.length, y.nums.length);
+  for (let i = 0; i < n; i++) {
+    const p = Number.isFinite(x.nums[i]) ? x.nums[i] : 0;
+    const q = Number.isFinite(y.nums[i]) ? y.nums[i] : 0;
+    if (p !== q) return p < q ? -1 : 1;
+  }
+  if (!x.pre && !y.pre) return 0;
+  if (!x.pre) return 1;
+  if (!y.pre) return -1;
+  const m = Math.max(x.pre.length, y.pre.length);
+  for (let i = 0; i < m; i++) {
+    const p = x.pre[i], q = y.pre[i];
+    if (p === undefined) return -1;
+    if (q === undefined) return 1;
+    const pn = /^\d+$/.test(p), qn = /^\d+$/.test(q);
+    if (pn && qn) { if (+p !== +q) return +p < +q ? -1 : 1; }
+    else if (pn) return -1;
+    else if (qn) return 1;
+    else if (p !== q) return p < q ? -1 : 1;
+  }
+  return 0;
+}
+
+// 命名规则图片全屏预览的手势瞬态（非响应式，避免 touchmove 每帧触发 Vue 重渲染）
+let ivGesture = null;
+let ivLastTap = null;
+let ivLastClick = null;
+let ivSuppressClickUntil = 0;
+
 // ---------- 统一列筛选组件（2026-12-22 五页共用） ----------
 // 状态全在组件内：随页面 v-if 卸载自动重置；rows 变化（新查询/切品牌）也自动重置。
 // 过滤纯函数走 filter-core.js（applyColFilters / columnValues），与桌面同源。
@@ -160,9 +200,9 @@ new Vue({
     localDataVersion: null, // 本库数据版本（在线更新写入；手动导入不清空，供比对）
     version: '—',
     matchIndex: null,
-    // BOM 匹配（2026-12-22 对齐桌面 exe：双模式输入 + 列名/系列/容差 + 9 卡统计 + 系列分组 + sheet 标签 + 导出 Excel）
-    bomText: '', bomResults: [], bomDone: false, bomFilter: '全部', bomCf: [],
-    bomInputMode: 'file',   // 'file'（对齐桌面主入口）| 'paste'（手机端粘贴文本）
+    // BOM 匹配（2026-12-22 对齐桌面 exe：仅文件输入 + 列名/系列/容差 + 9 卡统计 + 系列分组 + sheet 标签 + 导出 Excel；
+    // 2026-12-23 移除粘贴文本模式，与型号筛选多型号页重复）
+    bomResults: [], bomDone: false, bomFilter: '全部', bomCf: [],
     bomFileName: '', bomDescCol: '物料描述', bomSeries: [], bomFuzzy: 5,
     bomSheets: [],          // [{name, skipped, reason, stats, rows, letters}]
     bomSheetIdx: 0, bomStats: null, bomMatching: false, bomSpecRow: null,
@@ -188,10 +228,14 @@ new Vue({
     ],
     ffMultiResults: [], ffMultiStats: null, ffMultiTruncated: false,
     ffDownloading: false,
+    // 规格书下载提示栏（实时百分比/进度条 + 成功/失败结果）
+    ffDlVisible: false, ffDlPct: 0, ffDlMsg: '', ffDlDone: 0, ffDlTotal: 0, ffDlState: 'running',
     // 复制详细信息（与电脑端模板引擎 copy-format-core.js 同源：预设/字段/分隔符/空段省略一致）
     copyCfg: { lastId: 'modelSpec' },
     copyCustomPresets: [], copyHiddenBuiltIn: [],
     ffCopyMenuOpen: false,
+    // 自定义复制格式弹窗（对齐桌面 copyDlg 编辑态：字段胶囊/分隔符/风格/多行换行或 Tab）
+    copyDlg: { visible: false, name: '', tokens: [], sep: '/', capUpper: false, sizeSmd: false, rowSep: 'n' },
     // 大毅换算
     dyText: '', dyResults: [], dyDone: false, dyFilter: '全部', dyCf: [],
     // 强茂查询
@@ -207,7 +251,10 @@ new Vue({
     recent: [],
     // 命名规则
     namingTab: 'viiyong',          // 'viiyong' | 'murata' | 自定义页签 id
-    customTabs: []                 // [{id, name, type:'img'|'pdf', blob, url}]（IndexedDB 持久化）
+    customTabs: [],                // [{id, name, type:'img'|'pdf', blob, url}]（IndexedDB 持久化）
+    // 命名规则图片全屏预览（2026-12-23）
+    viewer: { open: false, src: '', alt: '', scale: 1, x: 0, y: 0 },
+    ivDragging: false
   },
   computed: {
     wrCount() { return this.wrData && this.wrData.list ? this.wrData.list.length : 0; },
@@ -225,8 +272,8 @@ new Vue({
       const qm = this.qmCount ? ' · 强茂 MOSFET 库 ' + this.qmCount + ' 条' : ' · 强茂库未加载（用时自动加载）';
       return wr + qm + ' · 大毅换算规则已就绪（模型内置，库未接入）';
     },
-    // BOM 聚合统计（9 卡，跨 sheet 汇总，口径与桌面 runMatch 一致）
-    bomHasInput() { return this.bomInputMode === 'file' ? !!this.bomFileName : !!this.bomText.trim(); },
+    // 已选 BOM 文件（BOM 统计口径与桌面 runMatch 一致）
+    bomHasInput() { return !!this.bomFileName; },
     currentBomSheet() { return this.bomSheets[this.bomSheetIdx] || null; },
     // 当前 sheet 状态 chips（含忽略偏差/空描述，按出现次数与桌面状态集对齐）
     bomStatusChips() {
@@ -278,6 +325,22 @@ new Vue({
     ffCopyLastPreset() {
       return (window.CFC && window.CFC.findCopyPreset(this.copyCfg.lastId, this.copyCustomPresets)) ||
              (window.CFC && window.CFC.COPY_BUILT_IN_PRESETS[0]) || { name: '型号/规格' };
+    },
+    // 自定义格式弹窗：预设列表与实时预览（与桌面 copyDlgPresetList / copyDlgPreview 同口径）
+    ffCopyDlgPresetList() {
+      if (!window.CFC) return [];
+      return window.CFC.COPY_BUILT_IN_PRESETS
+        .filter(p => !this.copyHiddenBuiltIn.includes(p.id))
+        .concat(this.copyCustomPresets);
+    },
+    ffCopyDlgPreview() {
+      if (!window.CFC) return '';
+      return this.cfFilteredRows.filter(r => r._sel).slice(0, 2)
+        .map(r => window.CFC.fillCopyTemplate(this.copyDlg, r)).filter(Boolean)
+        .join(this.copyDlg.rowSep === 't' ? '\t' : '\n');
+    },
+    ffCopyFieldDefs() {
+      return (window.CFC ? window.CFC.COPY_FIELD_DEFS : []).concat([{ id: 'ARROW', label: '==》' }]);
     },
     // 大毅列定义与搜索文本（状态/来源品牌为派生列）
     dyCols() {
@@ -375,7 +438,7 @@ new Vue({
       this.wrData = data;
       this.wrSource = source;
       // 2026-12-22 修 P2-6：只存真索引（原存 {index,total} 包装对象，任何 matchSpec(spec, this.matchIndex) 直用必崩）；
-      // 未选系列的粘贴模式 BOM 匹配现复用此索引，不再每次重建
+      // 该索引同时作为 indexReady 依据与 BOM/型号筛选默认索引
       this.matchIndex = MC.buildIndex({ list: data.list }, null).index;
     },
     // 强茂库按需加载：进入强茂查询/产品库强茂页/管理页时触发
@@ -400,41 +463,10 @@ new Vue({
     },
     bumpLoad() { this.loadPct = Math.min(95, this.loadPct + 30); },
     // ---------- BOM 匹配（2026-12-22 对齐桌面 exe；引擎全走 matcher-core，零复制） ----------
-    // 入口：双模式（文件 = XLSX.read → matchSingleSheet 镜像桌面 runMatch；粘贴 = textarea 逐行 matchSpec）
-    async runBom() {
+    // 仅文件模式：选择文件后立即走 onBomFile → matchSingleSheet；此按钮为文件选择入口
+    runBom() {
       if (this.bomMatching || !this.indexReady) return;
-      if (this.bomInputMode === 'file') { if (this.$refs.bomFile) this.$refs.bomFile.click(); return; }
-      const lines = this.bomText.split(/\n+/).map(s => s.trim()).filter(Boolean);
-      if (!lines.length) return;
-      this.bomMatching = true;
-      // 2026-12-22 修 P2-5：中途异常（库数据意外/解析器抛错）不得卡死 bomMatching
-      try {
-        // 粘贴模式也吃「匹配系列 + 容差范围」两个配置（对齐桌面语义）
-        // 2026-12-22 修 P2-6：未选系列时复用 applyWr 预建的 matchIndex（不再每次重建 2.2 万行索引）
-        const index = this.bomSeries.length ? MC.buildIndex(this.wrData, this.bomSeries.slice()).index : this.matchIndex;
-        const fuzzy = Math.max(0, Math.min(50, +this.bomFuzzy || 0)) / 100;
-        const sheetRows = [];
-        for (const line of lines) {
-          const spec = MC.parseDescLoose(line) || MC.parseDesc(line);
-          let res;
-          if (!spec) res = { items: [], names: [], status: '未解析', matchType: 'unparse' };
-          else res = MC.matchSpec(spec, index, { exactFirst: true, fuzzyTolerance: fuzzy });
-          sheetRows.push(this.buildBomRow(sheetRows.length + 1, line, res, []));
-        }
-        const stats = this.aggregateBomStats([{ stats: this.statRows(sheetRows) }]);
-        this.bomSheets = [{ name: '粘贴文本', skipped: false, reason: '', stats, rows: sheetRows, letters: this.bomLettersFrom(sheetRows) }];
-        this.bomSheetIdx = 0;
-        this.bomStats = stats;
-        this.bomResults = sheetRows;
-        this.bomDone = true;
-        this.bomFilter = '全部';
-        this.pushRecent({ view: 'bom', icon: '▦', title: 'BOM 匹配', sub: stats.total + ' 行 · 精确 ' + stats.exact + ' · 容差 ' + stats.fuzzy });
-      } catch (e) {
-        this.bomDone = false; this.bomResults = []; this.bomSheets = [];
-        this.toast('BOM 匹配失败：' + e.message);
-      } finally {
-        this.bomMatching = false;
-      }
+      if (this.$refs.bomFile) this.$refs.bomFile.click();
     },
     // 行组装（镜像桌面 renderer.js：#/描述/状态/匹配数量/matchNames/letter_X 分组/specsList 冻结）
     buildBomRow(idx, desc, res, letters) {
@@ -452,15 +484,6 @@ new Vue({
         const arr = res.byLetter ? res.byLetter.get(L) : null;
         item['letter_' + L] = arr && arr.length ? arr.map(it => it.name).join('\n') : null;
       }
-      // 无 byLetter（粘贴模式）时按型号首字母现分组
-      if (!res.byLetter) {
-        const by = {};
-        for (const it of items) {
-          const L = (it.name[0] || '?').toUpperCase();
-          (by[L] = by[L] || []).push(it.name);
-        }
-        for (const L of Object.keys(by)) item['letter_' + L] = by[L].join('\n');
-      }
       return item;
     },
     // 结果行统计（口径同 matchSingleSheet.stats）
@@ -473,7 +496,7 @@ new Vue({
         else if (r.status === '未解析') s.unparse++;
         else s.parsed++;
         // 2026-12-22 修 P2-4：状态计数只在首次出现时累计——镜像桌面 matchSingleSheet 的重复物料缓存分支
-        // （重复行走缓存不重复计数），否则粘贴/文件两模式对同一份 BOM 给出不同「精确匹配」数字
+        // （重复行走缓存不重复计数），保证统计口径与桌面一致
         if (!seen.has(r.desc)) {
           if (r.status === '精确匹配') s.exact++;
           else if (r.status === '忽略偏差') s.ignoreDev++;
@@ -499,7 +522,7 @@ new Vue({
       for (const r of rows) for (const k of Object.keys(r)) if (k.startsWith('letter_') && r[k]) set.add(k.slice(7));
       return [...set].sort();
     },
-    // 文件模式：File → SheetJS → matchSingleSheet 逐 sheet（表头定位/列名回退/重复缓存全在 matcher-core 内）
+    // 文件选择：File → SheetJS → matchSingleSheet 逐 sheet（表头定位/列名回退/重复缓存全在 matcher-core 内）
     async onBomFile(e) {
       const file = e && e.target && e.target.files && e.target.files[0];
       e.target.value = ''; // 允许重复选同一文件
@@ -704,8 +727,90 @@ new Vue({
       const out = window.CFC.copyRowsText(preset, rows);
       if (!out.lines.length) { this.toast('勾选的行没有可复制的信息'); return; }
       this.copyText(out.text, `已复制 ${out.lines.length} 行（格式：${preset.name}）` + (out.unmatched ? `，含 ${out.unmatched} 行暂无匹配` : ''));
+      this.ffSetCopyLast(id);
+    },
+    ffSetCopyLast(id) {
       this.copyCfg.lastId = id;
-      window.CFC.saveCopyCfg(localStorage, id, this.copyCustomPresets, this.copyHiddenBuiltIn);
+      if (window.CFC) window.CFC.saveCopyCfg(localStorage, id, this.copyCustomPresets, this.copyHiddenBuiltIn);
+    },
+    // 复制勾选行产品型号（多行 \n 分隔，暂无匹配行输出「暂无匹配」，与桌面 copySelectedModels 一致）
+    ffCopySelectedModels() {
+      const rows = this.cfFilteredRows.filter(r => r._sel);
+      const names = rows.map(r => r.productName || (r.unmatched ? '暂无匹配' : '')).filter(Boolean);
+      if (!names.length) { this.toast('勾选的行没有可复制的产品型号'); return; }
+      this.copyText(names.join('\n'), `已复制 ${names.length} 个产品型号` +
+        (rows.filter(r => r.unmatched).length ? `（含 ${rows.filter(r => r.unmatched).length} 个暂无匹配的输入型号）` : ''));
+    },
+    // ---- 自定义复制格式弹窗（委托 copy-format-core.js，与桌面 copyDlg 同格式）----
+    ffOpenCopyDlg() {
+      this.ffCopyMenuOpen = false;
+      this.ffCopyDlgLoad(this.ffCopyLastPreset);
+      this.copyDlg.visible = true;
+    },
+    ffCopyDlgLoad(p) {
+      this.copyDlg.name = p.name;
+      this.copyDlg.tokens = (p.tokens || []).slice();
+      this.copyDlg.sep = p.sep || '/';
+      this.copyDlg.capUpper = !!p.capUpper;
+      this.copyDlg.sizeSmd = !!p.sizeSmd;
+      this.copyDlg.rowSep = p.rowSep === 't' ? 't' : 'n';
+    },
+    ffCopyFieldLabel(t) {
+      if (t === 'ARROW') return '==》';
+      const f = window.CFC && window.CFC.COPY_FIELD_DEFS.find(d => d.id === t);
+      return f ? f.label : t;
+    },
+    ffCopyDlgAdd(id) { this.copyDlg.tokens.push(id); },
+    ffCopyDlgRemove(i) { this.copyDlg.tokens.splice(i, 1); },
+    ffCopyDlgMove(i, d) {
+      const t = this.copyDlg.tokens;
+      const j = i + d;
+      if (j < 0 || j >= t.length) return;
+      const tmp = t.slice();
+      tmp.splice(j, 0, tmp.splice(i, 1)[0]);
+      this.copyDlg.tokens = tmp;
+    },
+    // 删除预设：自定义物理移除；内置记入隐藏名单（可一键恢复），与桌面 removePreset 同语义
+    ffCopyDlgRemovePreset(p) {
+      const isCustom = p.id.indexOf('custom_') === 0;
+      if (isCustom) this.copyCustomPresets = this.copyCustomPresets.filter(x => x.id !== p.id);
+      else this.copyHiddenBuiltIn = this.copyHiddenBuiltIn.concat([p.id]);
+      if (this.copyCfg.lastId === p.id) this.ffSetCopyLast('modelSpec');
+      else this.ffSetCopyLast(this.copyCfg.lastId);
+      this.toast('已删除预设：' + p.name);
+    },
+    ffRestoreBuiltInPresets() {
+      this.copyHiddenBuiltIn = [];
+      this.ffSetCopyLast(this.copyCfg.lastId);
+      this.toast('已恢复全部内置预设');
+    },
+    ffSaveCopyPreset() {
+      if (!this.copyDlg.tokens.length) { this.toast('模板为空，请先添加字段'); return; }
+      const name = (this.copyDlg.name || '').trim();
+      if (!name) { this.toast('请填写格式名称'); return; }
+      this.copyCustomPresets.push({
+        id: 'custom_' + Date.now(),
+        name: name,
+        sep: this.copyDlg.sep,
+        capUpper: this.copyDlg.capUpper,
+        sizeSmd: this.copyDlg.sizeSmd,
+        rowSep: this.copyDlg.rowSep,
+        tokens: this.copyDlg.tokens.slice()
+      });
+      this.ffSetCopyLast(this.copyCfg.lastId);
+      this.toast('已存为预设，可在「格式」菜单直接使用');
+    },
+    // 按当前编辑态直接复制（不必先存预设），与桌面 dlgCopy 逐字一致
+    ffDlgCopy() {
+      if (!this.copyDlg.tokens.length) { this.toast('模板为空，请先添加字段'); return; }
+      const rows = this.cfFilteredRows.filter(r => r._sel);
+      if (!rows.length) { this.toast('请先勾选要复制的行'); return; }
+      if (!window.CFC) { this.toast('复制格式核心未加载，请经本地 HTTP 服务访问'); return; }
+      const cfg = Object.assign({}, this.copyDlg, { name: this.copyDlg.name || '自定义格式' });
+      const out = window.CFC.copyRowsText(cfg, rows);
+      if (!out.lines.length) { this.toast('勾选的行没有可复制的信息'); return; }
+      this.copyText(out.text, `已复制 ${out.lines.length} 行（格式：${cfg.name}）`);
+      this.copyDlg.visible = false;
     },
     // 型号筛选页搜索文本（列筛选「搜索结果」全文 AND；字段与原 ffFilteredRows 拼接口径一致）
     ffSearchText(r) {
@@ -737,14 +842,14 @@ new Vue({
     ffExactOnlyPicked() {
       if (this.ffMultiExactOnly) this.ffMultiSeries = [];
     },
-    // 规格书 URL 补全（与桌面 specFullUrl 同规则：相对路径补 viiyong.com 域名）
+    // 规格书 URL 补全（与桌面同源 copy-format-core.specFullUrl：仅官网域/站内相对路径，其余返回空串）
     ffSpecUrl(sp) {
-      const u = sp && sp.FileUrl ? String(sp.FileUrl) : '';
-      return u.startsWith('http') ? u : (u ? 'https://www.viiyong.com' + u : '');
+      return window.CFC ? window.CFC.specFullUrl(sp && sp.FileUrl) : '';
     },
-    ffOpenSpec(row) {
+    // 卡片「详情」按钮：FileUrl 是官网详情页路径（/product/PR-xxxxx），只打开详情页，不冒充下载
+    ffOpenDetail(row) {
       const url = this.ffSpecUrl(row.specs && row.specs[0]);
-      if (!url) { this.toast('该产品暂无规格书'); return; }
+      if (!url) { this.toast('该产品暂无详情'); return; }
       window.open(url, '_blank');
     },
     // 收集勾选行规格书任务（与桌面 collectSpecTasks 同规则：型号.pdf，重复加 _2/_3，同份去重）
@@ -757,56 +862,135 @@ new Vue({
         if (row.unmatched || !row.specs || !row.specs.length) { skipped++; continue; }
         for (const sp of row.specs) {
           if (!sp || !sp.FileUrl) continue;
+          const url = this.ffSpecUrl(sp);
+          if (!url) continue; // 非官网域外链一律拒绝，不进入下载/打开流程
           const key = row.productName + '|' + sp.FileUrl;
           if (seen.has(key)) continue;
           seen.add(key);
           const base = String(row.productName || '规格书').replace(/[\\/:*?"<>|]/g, '_');
           const n = (used.get(base) || 0) + 1;
           used.set(base, n);
-          tasks.push({ url: this.ffSpecUrl(sp), saveName: base + (n > 1 ? '_' + n : '') + '.pdf' });
+          tasks.push({ url, saveName: base + (n > 1 ? '_' + n : '') + '.pdf' });
         }
       }
       return { tasks, skipped };
     },
-    // 批量下载：fetch PDF → blob 落下载目录；任何失败（CORS/防盗链/弱网）回退浏览器打开，不中断其余任务
-    // 2026-12-22 WebView（APK）环境：a[download] 不生效，优先走 AndroidBridge.saveFile（blob→base64→MediaStore Downloads 直接落盘）
+    // 官网详情页（/product/PR-xxxxx）→ 当日签名 PDF 链接（与桌面 main.js resolveSpecPdfUrl 同规则）
+    async resolveSpecPdfUrl(url) {
+      if (!url) return '';
+      const allowed = window.CFC ? window.CFC.isAllowedSpecUrl : null;
+      if (!/\/product\//.test(url)) return (allowed && allowed(url)) ? url : '';
+      const pathPart = url.startsWith('/') ? url : new URL(url).pathname;
+      if (!/^\/product\/[A-Za-z0-9_-]+$/.test(pathPart)) return '';
+      try {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 15000);
+        const res = await fetch('https://www.viiyong.com' + pathPart, { signal: ctl.signal });
+        clearTimeout(timer);
+        if (!res.ok) return '';
+        const html = await res.text();
+        const m = html.match(/https?:\/\/[^"'\s\\]+\/datasheet\/[^"'\s\\]+\.pdf(\?[^"'\s\\]*)?/i);
+        const signed = m ? m[0].replace(/&amp;/g, '&') : '';
+        return (allowed && allowed(signed)) ? signed : '';
+      } catch (e) { return ''; }
+    },
+    // 下载提示栏：实时进度 + 成功/失败状态
+    ffDlStart(total, msg) {
+      this.ffDlVisible = true; this.ffDlState = 'running';
+      this.ffDlPct = 0; this.ffDlDone = 0; this.ffDlTotal = total;
+      this.ffDlMsg = msg || '准备下载…';
+    },
+    ffDlProgress(done, total, pct, msg) {
+      this.ffDlVisible = true; this.ffDlState = 'running';
+      this.ffDlDone = done; this.ffDlTotal = total || this.ffDlTotal;
+      this.ffDlPct = Math.max(0, Math.min(100, Math.round(pct || 0)));
+      this.ffDlMsg = msg || '下载中…';
+    },
+    ffDlFinish(state, msg) {
+      this.ffDlState = state; this.ffDlPct = 100;
+      this.ffDlMsg = msg || (state === 'ok' ? '下载完成' : '下载失败');
+    },
+    ffDlClose() { this.ffDlVisible = false; },
+    // APK：SAF 文件选择器（单份选保存位置/文件名，多份选目标文件夹），Java 原生解析详情页并下载 PDF
+    // 回调必须挂在 window 上供 MainActivity.evaluateJavascript 调用（实例属性 _specSaveCb 会导致回调丢失、永远「下载中」）
+    pickSpecSaveAndroid(tasks) {
+      const bridge = window.AndroidBridge;
+      if (!bridge || typeof bridge.pickSpecSave !== 'function') return Promise.resolve(false);
+      const vm = this;
+      return new Promise(resolve => {
+        let settled = false;
+        const cleanup = () => {
+          clearTimeout(timer);
+          vm._specSaveCb = null;
+          try { delete window.__bommatchSpecSaveCb; delete window.__bommatchSpecSaveProgress; } catch (e) { /* 忽略 */ }
+        };
+        const done = res => {
+          if (settled) return;
+          settled = true; cleanup();
+          if (res.length === 1 && res[0].err === '已取消保存') {
+            vm.ffDlFinish('cancel', '已取消保存');
+            vm.toast('已取消保存');
+            resolve(true); return;
+          }
+          const ok = res.filter(x => x.ok).length;
+          const bad = res.length - ok;
+          const firstErr = (res.find(x => !x.ok) || {}).err || '';
+          const msg = '规格书：下载 ' + ok + ' 份' + (bad ? ' · 失败 ' + bad + ' 份' + (firstErr ? '（' + firstErr + '）' : '') : ' · 已保存到所选位置');
+          vm.ffDlFinish(bad ? 'fail' : 'ok', msg);
+          vm.toast(msg);
+          resolve(true);
+        };
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true; cleanup();
+          vm.ffDlFinish('fail', '下载超时，请检查网络后重试');
+          vm.toast('规格书：下载超时，请重试');
+          resolve(true);
+        }, 180000);
+        vm._specSaveCb = done;
+        window.__bommatchSpecSaveCb = done;
+        window.__bommatchSpecSaveProgress = (d, t, pct, name, phase) => {
+          const label = (phase || '下载中…') + (name ? ' · ' + name : '');
+          vm.ffDlProgress(d, t, pct, label);
+        };
+        try { bridge.pickSpecSave(JSON.stringify(tasks)); }
+        catch (e) {
+          settled = true; cleanup();
+          resolve(false);
+        }
+      });
+    },
+    // 批量下载：不再 window.open 打开预览；单份「另存为」/ 多份「选文件夹」，PDF 落本地目录
     async ffDownloadSelected() {
       if (this.ffDownloading) return;
       const { tasks, skipped } = this.ffCollectTasks();
       if (!tasks.length) { this.toast('勾选的行都没有规格书'); return; }
       this.ffDownloading = true;
-      let ok = 0, fallback = 0;
-      const bridge = (window.AndroidBridge && typeof window.AndroidBridge.saveFile === 'function') ? window.AndroidBridge : null;
-      for (const t of tasks) {
-        try {
-          const ctl = new AbortController();
-          const timer = setTimeout(() => ctl.abort(), 20000);
-          const res = await fetch(t.url, { signal: ctl.signal });
-          clearTimeout(timer);
-          const ct = (res.headers.get('Content-Type') || '').toLowerCase();
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-          if (ct && !ct.includes('pdf') && !ct.includes('octet-stream')) throw new Error('非 PDF 响应');
-          const blob = await res.blob();
-          if (!blob.size) throw new Error('空文件');
-          if (bridge) {
-            const buf = new Uint8Array(await blob.arrayBuffer());
-            let bin = '';
-            for (let i = 0; i < buf.length; i += 0x8000) {
-              bin += String.fromCharCode.apply(null, buf.subarray(i, Math.min(i + 0x8000, buf.length)));
-            }
-            const st = bridge.saveFile(t.saveName, btoa(bin));
-            if (st !== 'OK' && !st.startsWith('OK:')) throw new Error(st);
+      this.ffDlStart(tasks.length, '等待选择保存位置…');
+      try {
+        if (await this.pickSpecSaveAndroid(tasks)) return;
+        // 浏览器：解析签名 PDF → blob → a[download] 触发浏览器「另存为」，失败如实提示不打开页面
+        let ok = 0, fail = 0, firstErr = '';
+        for (const t of tasks) {
+          this.ffDlProgress(ok + fail, tasks.length, Math.round((ok + fail) * 100 / tasks.length), '下载中… · ' + t.saveName);
+          try {
+            const pdfUrl = await this.resolveSpecPdfUrl(t.url);
+            if (!pdfUrl) throw new Error('无法获取规格书 PDF 链接');
+            const ctl = new AbortController();
+            const timer = setTimeout(() => ctl.abort(), 20000);
+            const res = await fetch(pdfUrl, { signal: ctl.signal });
+            clearTimeout(timer);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const blob = await res.blob();
+            if (!blob.size) throw new Error('空文件');
+            this.browserSave(t.saveName, blob);
             ok++;
-          } else {
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob); a.download = t.saveName; a.click();
-            URL.revokeObjectURL(a.href);
-            ok++;
-          }
-        } catch (e) { window.open(t.url, '_blank'); fallback++; }
-      }
-      this.ffDownloading = false;
-      this.toast('规格书：下载 ' + ok + ' 份' + (fallback ? ' · ' + fallback + ' 份改浏览器打开' : '') + (skipped ? ' · 跳过无规格书 ' + skipped + ' 行' : ''));
+          } catch (e) { fail++; if (!firstErr) firstErr = e.message; }
+        }
+        const msg = '规格书：下载 ' + ok + ' 份' + (fail ? ' · 失败 ' + fail + ' 份' + (firstErr ? '（' + firstErr + '）' : '') : ' · 已触发文件下载') + (skipped ? ' · 跳过无规格书 ' + skipped + ' 行' : '');
+        this.ffDlFinish(fail ? 'fail' : 'ok', msg);
+        this.toast(msg);
+      } finally { this.ffDownloading = false; }
     },
     ffReset() {
       this.ffForm = { series: [], sizes: [], temps: [], deviations: [], capacityMode: 'exact', capacityValue: '', capacityUnit: 'pF', capacityFrom: '', capacityTo: '', capacityToUnit: 'pF', voltageMode: 'exact', voltageValue: '', voltageFrom: '', voltageTo: '', rf: false, highPower: false, softTerminal: false };
@@ -885,8 +1069,17 @@ new Vue({
       setTimeout(() => el.remove(), 1600);
     },
     go(view) {
-      this.view = view; this.qmDetail = null; this.ffCopyMenuOpen = false; window.scrollTo(0, 0);
+      this.view = view; this.qmDetail = null; this.ffCopyMenuOpen = false; this.copyDlg.visible = false; window.scrollTo(0, 0);
       if (view === 'qm') this.ensureQm(); // 强茂库按需加载
+      // 安卓返回键：匹配子页压一条历史，返回键 popstate 时统一回首页（首页/命名规则不压栈，保留原退出行为）
+      if (view !== 'home' && view !== 'naming') {
+        if (!history.state || !history.state.bommatchPage) {
+          try { history.pushState({ bommatchPage: 1 }, ''); } catch (e) { /* 忽略 */ }
+        }
+      } else if (history.state && history.state.bommatchPage) {
+        // 通过界面按钮回首页时收敛历史，避免多按一次返回键
+        try { history.replaceState({ bommatchRoot: 1 }, ''); } catch (e) { /* 忽略 */ }
+      }
     },
     openLib(brand) {
       this.libBrand = brand;
@@ -1088,10 +1281,10 @@ new Vue({
       }));
     },
     // ---------- 联网更新：拉取 release 资产（meta 先行 → 比对 → 下载 → 校验 → 生效） ----------
-    // release 资产镜像链：直连 + 常见 gh 加速前缀（第三方镜像可能失效，逐个 10s/120s 超时兜底）
+    // release 资产仅走官方 GitHub 直链（P1-7：移除不受控第三方加速代理，
+    // 避免中间人替换 product-meta.json 及 15MB 产品库数据）
     libAssetUrls(file) {
-      const base = 'https://github.com/yanguin/bommatch/releases/latest/download/' + file;
-      return [base, 'https://gh-proxy.com/' + base, 'https://ghproxy.net/' + base];
+      return ['https://github.com/yanguin/bommatch/releases/latest/download/' + file];
     },
     async fetchFirst(urls, { timeout = 10000, onPct = null } = {}) {
       let lastErr = null;
@@ -1121,11 +1314,13 @@ new Vue({
       throw lastErr || new Error('全部源不可达');
     },
     async sha256Hex(arrayBuf) {
-      if (!(window.crypto && crypto.subtle)) return null; // 非 HTTPS 安全上下文无 subtle：跳过哈希闸
+      if (!(window.isSecureContext && window.crypto && crypto.subtle)) {
+        throw new Error('当前环境不支持 SHA-256 校验（需安全上下文），已拒绝更新');
+      }
       const d = await crypto.subtle.digest('SHA-256', arrayBuf);
       return Array.from(new Uint8Array(d)).map(b => b.toString(16).padStart(2, '0')).join('');
     },
-    // 单库四道校验：JSON 解析 → 结构 → 条数 vs meta → SHA-256 vs meta（subtle 缺失时哈希闸降级跳过）
+    // 单库四道校验：JSON 解析 → 结构 → 条数 vs meta → 强制 SHA-256 vs meta（不再静默降级跳过）
     async verifyLibAsset(arrayBuf, m, nameField) {
       const text = new TextDecoder().decode(arrayBuf);
       let obj;
@@ -1134,38 +1329,35 @@ new Vue({
       const bad = obj.list.slice(0, 10).filter(p => !p || typeof p !== 'object' || typeof p[nameField] !== 'string' || !p[nameField].trim());
       if (bad.length) throw new Error('条目缺少 ' + nameField + ' 字段，疑似损坏数据');
       if (obj.list.length !== m.count) throw new Error('条数不符：远端应 ' + m.count.toLocaleString() + ' 条，实得 ' + obj.list.length.toLocaleString() + ' 条（疑似传输截断）');
-      if (m.sha256) {
-        const hex = await this.sha256Hex(arrayBuf);
-        if (hex && hex !== m.sha256) throw new Error('SHA-256 校验不符（传输损坏），已拒绝替换');
-      }
+      if (!m.sha256 || !/^[a-f0-9]{64}$/i.test(m.sha256)) throw new Error('远端元数据缺少有效 SHA-256，已拒绝更新');
+      const hex = await this.sha256Hex(arrayBuf);
+      if (hex !== m.sha256.toLowerCase()) throw new Error('SHA-256 校验不符（传输损坏），已拒绝替换');
       return obj;
     },
     async checkLibUpdate() {
       if (['checking', 'downloading', 'verifying'].includes(this.libUpdateState)) return;
       this.libUpdateErr = '';
       this.libUpdateState = 'checking';
+      // P1-7：无安全上下文（如 file://）拿不到 crypto.subtle，强制拒绝而非跳过哈希闸
+      if (!(window.isSecureContext && window.crypto && crypto.subtle)) {
+        this.libUpdateState = '';
+        this.libUpdateErr = '当前环境不支持 SHA-256 校验（需 HTTPS 安全上下文），已拒绝联网更新；请在 APK 或本地安全地址下使用。';
+        return;
+      }
       let meta = null, lastErr = null;
       for (const url of this.libAssetUrls('product-meta.json')) {
         try { meta = await this.fetchJson(url, 10000); break; } catch (e) { lastErr = e; }
       }
-      // 2026-12-22 修 P3-10：补 wr.file 校验（缺失时 fetchFirst 拼出 .../undefined 才 404）
-      if (!meta || !meta.dataVersion || !meta.wr || !meta.wr.count || !meta.wr.file) {
+      // 补 wr.file / wr.sha256 校验（缺失时 fetchFirst 拼出 .../undefined 才 404；缺哈希一律拒收）
+      if (!meta || !meta.dataVersion || !meta.wr || !meta.wr.count || !meta.wr.file ||
+          !meta.wr.sha256 || !/^[a-f0-9]{64}$/i.test(meta.wr.sha256)) {
         this.libUpdateState = '';
-        this.libUpdateErr = '远端元数据不可达' + (lastErr ? '（' + lastErr.message + '）' : '') + '。请确认仓库已发布含产品库资产的正式 Release，或稍后重试。';
+        this.libUpdateErr = '远端元数据不可达或缺少哈希校验信息' + (lastErr ? '（' + lastErr.message + '）' : '') + '。请确认仓库已发布含产品库资产的正式 Release，或稍后重试。';
         return;
       }
       this.remoteMeta = meta;
-      // 2026-12-22 修 P3-10：版本比较——纯数字版本走数值比较（防远端回滚旧版误「升级」实为降级）；
-      // 含字母后缀（如 1.4.7-alpha.3）Number() 得 NaN 会让等值判断全失效，故回退字符串全等（保持原行为）
-      const isNumVer = v => /^\d+(\.\d+)*$/.test(String(v));
-      const rv = meta.dataVersion, lv = this.localDataVersion;
-      let cmp;
-      if (isNumVer(rv) && (lv == null || isNumVer(lv))) {
-        const r = Number(rv), l = lv == null ? 0 : Number(lv);
-        cmp = r === l ? 0 : (r < l ? -1 : 1);
-      } else {
-        cmp = (lv != null && rv === lv) ? 0 : 1;
-      }
+      // P1-6：逐段数值比较，修复 Number('1.4.8')=NaN 恒判需更新（含预发布段语义）
+      const cmp = compareDataVersions(meta.dataVersion, this.localDataVersion);
       if (cmp === 0) {
         this.libUpdateState = 'uptodate';
         this.toast('已是最新数据版本 v' + meta.dataVersion);
@@ -1255,7 +1447,175 @@ new Vue({
       return Math.floor(h / 24) + ' 天前';
     },
     // 2026-12-22 每 60 秒重算相对时间（原 ago 只在载入/写入时计算一次冻结，「刚刚→分钟前」永不刷新）
-    refreshAges() { this.recent = this.recent.map(r => Object.assign({}, r, { ago: this.ago(r.ts) })); }
+    refreshAges() { this.recent = this.recent.map(r => Object.assign({}, r, { ago: this.ago(r.ts) })); },
+
+    // ---------- 命名规则：图片全屏预览（2026-12-23） ----------
+    // 背景：viewport 设了 user-scalable=no（防 App 界面误缩放），WebView 也未开内置缩放，
+    // 导致宽幅命名规则图只能按屏宽静态显示、无法放大。此处自建全屏手势查看器，不动桌面端。
+    openImgViewer(src, alt) {
+      if (!src) return;
+      clearTimeout(this._ivCloseTimer);
+      ivGesture = null; ivLastTap = null; ivLastClick = null; ivSuppressClickUntil = 0;
+      this.ivDragging = false;
+      this.viewer = { open: true, src: src, alt: alt || '命名规则', scale: 1, x: 0, y: 0 };
+      // 安卓返回键优先关闭预览：pushState 让 WebView canGoBack() 为真，popstate 再收起
+      try { history.pushState({ bommatchImgViewer: 1 }, ''); this._ivHistory = true; } catch (e) { this._ivHistory = false; }
+    },
+    closeImgViewer() {
+      if (!this.viewer.open) return;
+      clearTimeout(this._ivCloseTimer);
+      this.viewer.open = false;
+      ivGesture = null; ivLastTap = null; ivLastClick = null; ivSuppressClickUntil = 0;
+      this.ivDragging = false;
+      if (this._ivHistory) { this._ivHistory = false; try { history.back(); } catch (e) { /* 忽略 */ } }
+    },
+    ivStageSize() {
+      const st = this.$refs.viewerStage;
+      return { W: st ? st.clientWidth : window.innerWidth, H: st ? st.clientHeight : window.innerHeight };
+    },
+    ivClamp() {
+      const v = this.viewer;
+      v.scale = Math.min(6, Math.max(0.5, v.scale));
+      const img = this.$refs.viewerImg;
+      if (!img) return;
+      const { W, H } = this.ivStageSize();
+      // offsetWidth/Height 是未缩放的适配基准尺寸；缩放后至少留 60px 在视口内，避免拖丢
+      const mx = Math.max(0, (img.offsetWidth * v.scale - W) / 2 + 60);
+      const my = Math.max(0, (img.offsetHeight * v.scale - H) / 2 + 60);
+      v.x = Math.min(mx, Math.max(-mx, v.x));
+      v.y = Math.min(my, Math.max(-my, v.y));
+    },
+    // 以 (cx,cy) 为焦点缩放；不传则绕视口中心（按钮缩放）
+    ivZoom(factor, cx, cy) {
+      const v = this.viewer;
+      const s1 = Math.min(6, Math.max(0.5, v.scale * factor));
+      const k = s1 / v.scale;
+      const { W, H } = this.ivStageSize();
+      const px = cx === undefined ? 0 : cx - W / 2;
+      const py = cy === undefined ? 0 : cy - H / 2;
+      v.x = px - k * (px - v.x);
+      v.y = py - k * (py - v.y);
+      v.scale = s1;
+      this.ivClamp();
+    },
+    ivReset() { this.viewer.scale = 1; this.viewer.x = 0; this.viewer.y = 0; this.ivClamp(); },
+    ivToggleZoom() { if (this.viewer.scale > 1.2) this.ivReset(); else this.ivZoom(2.5 / this.viewer.scale); },
+    ivWheel(e) {
+      const r = this.$refs.viewerStage.getBoundingClientRect();
+      this.ivZoom(e.deltaY < 0 ? 1.18 : 1 / 1.18, e.clientX - r.left, e.clientY - r.top);
+    },
+    ivTouchStart(e) {
+      const ts = e.touches;
+      this.ivDragging = false;
+      if (ts.length >= 2) {
+        const a = ts[0], b = ts[1];
+        ivGesture = {
+          mode: 'pinch',
+          dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+          mx: (a.clientX + b.clientX) / 2, my: (a.clientY + b.clientY) / 2,
+          s0: this.viewer.scale, x0: this.viewer.x, y0: this.viewer.y
+        };
+      } else if (ts.length === 1) {
+        ivGesture = {
+          mode: 'pan', x0: ts[0].clientX, y0: ts[0].clientY,
+          bx: this.viewer.x, by: this.viewer.y, moved: false
+        };
+      }
+    },
+    ivTouchMove(e) {
+      const ts = e.touches, g = ivGesture;
+      if (!g) return;
+      const { W, H } = this.ivStageSize();
+      if (g.mode === 'pinch' && ts.length >= 2) {
+        const a = ts[0], b = ts[1];
+        const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+        const mx = (a.clientX + b.clientX) / 2, my = (a.clientY + b.clientY) / 2;
+        const s1 = Math.min(6, Math.max(0.5, g.s0 * (g.dist > 0 ? dist / g.dist : 1)));
+        const k = s1 / g.s0;
+        // 保持双指中点压在图片同一位置
+        this.viewer.scale = s1;
+        this.viewer.x = (mx - W / 2) - k * (g.mx - W / 2 - g.x0);
+        this.viewer.y = (my - H / 2) - k * (g.my - H / 2 - g.y0);
+        this.ivDragging = true;
+        this.ivClamp();
+      } else if (g.mode === 'pan' && ts.length === 1) {
+        const dx = ts[0].clientX - g.x0, dy = ts[0].clientY - g.y0;
+        if (Math.abs(dx) > 6 || Math.abs(dy) > 6) g.moved = true;
+        this.viewer.x = g.bx + dx;
+        this.viewer.y = g.by + dy;
+        this.ivDragging = true;
+        this.ivClamp();
+      }
+    },
+    ivTouchEnd(e) {
+      const g = ivGesture;
+      ivGesture = null; this.ivDragging = false;
+      // 拖动/捏合结束后的合成 click 不视为关闭
+      if (g && (g.mode === 'pinch' || g.moved)) { ivSuppressClickUntil = Date.now() + 400; return; }
+      if (!g || g.mode !== 'pan') return;
+      const t = e.changedTouches && e.changedTouches[0];
+      if (!t) return;
+      const now = Date.now();
+      if (ivLastTap && now - ivLastTap.t < 300 && Math.hypot(t.clientX - ivLastTap.x, t.clientY - ivLastTap.y) < 30) {
+        ivLastTap = null;
+        clearTimeout(this._ivCloseTimer);
+        ivSuppressClickUntil = Date.now() + 400;
+        this.ivToggleZoom();
+        return;
+      }
+      ivLastTap = { x: t.clientX, y: t.clientY, t: now };
+      // 单击关闭统一交给 click（触屏会合成 click），避免双击缩放与单击关闭抢先
+    },
+    ivMouseDown(e) {
+      if (e.button !== 0) return;
+      ivGesture = { mode: 'pan', x0: e.clientX, y0: e.clientY, bx: this.viewer.x, by: this.viewer.y, moved: false };
+      this.ivDragging = false;
+    },
+    ivMouseMove(e) {
+      const g = ivGesture;
+      if (!g || g.mode !== 'pan') return;
+      const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) g.moved = true;
+      if (!g.moved) return;
+      this.viewer.x = g.bx + dx;
+      this.viewer.y = g.by + dy;
+      this.ivDragging = true;
+      this.ivClamp();
+    },
+    ivMouseUp() {
+      if (ivGesture && ivGesture.moved) ivSuppressClickUntil = Date.now() + 400;
+      ivGesture = null; this.ivDragging = false;
+    },
+    // 单击预览任意位置（含图片/标题/空白/提示）关闭；工具栏按钮与缩放/拖动/双击手势不误关
+    ivOverlayClick(e) {
+      if (Date.now() < ivSuppressClickUntil) return;
+      if (e.target.closest && e.target.closest('.iv-acts')) return;
+      const now = Date.now(), x = e.clientX, y = e.clientY;
+      if (ivLastClick && now - ivLastClick.t < 300 && Math.hypot(x - ivLastClick.x, y - ivLastClick.y) < 30) {
+        clearTimeout(this._ivCloseTimer);   // 双击留给 ivToggleZoom，不关闭
+        ivLastClick = null;
+        return;
+      }
+      ivLastClick = { x: x, y: y, t: now };
+      clearTimeout(this._ivCloseTimer);
+      this._ivCloseTimer = setTimeout(() => {
+        this._ivCloseTimer = null;
+        if (this.viewer.open) this.closeImgViewer();
+      }, 260);
+    }
   },
-  created() { this.loadRecent(); this.loadCustomTabs(); this.loadCopyCfg(); this.boot(); /* 相对时间每 60 秒重算 */ setInterval(() => this.refreshAges(), 60000); /* 封面兜底：任何环境 8 秒内必退场，避免遮罩卡死点不动 */ setTimeout(() => { this.splash = false; }, 8000); }
+  created() { this.loadRecent(); this.loadCustomTabs(); this.loadCopyCfg(); this.boot(); /* 相对时间每 60 秒重算 */ setInterval(() => this.refreshAges(), 60000); /* 封面兜底：任何环境 8 秒内必退场，避免遮罩卡死点不动 */ setTimeout(() => { this.splash = false; }, 8000); },
+  mounted() {
+    window.addEventListener('popstate', () => {
+      const wasViewer = this.viewer.open;
+      if (wasViewer) { this.viewer.open = false; ivGesture = null; this.ivDragging = false; }
+      this._ivHistory = false;
+      // 子页（不含首页/命名规则/图片预览）按安卓返回键 → 回首页；其余保持原行为
+      if (!wasViewer && this.view !== 'home' && this.view !== 'naming' &&
+          !(history.state && history.state.bommatchPage)) {
+        this.go('home');
+      }
+    });
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && this.viewer.open) this.closeImgViewer(); });
+  }
 });

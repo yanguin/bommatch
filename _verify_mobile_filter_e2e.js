@@ -49,9 +49,18 @@ async function main() {
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   page.on('pageerror', e => consoleErrors.push('pageerror: ' + e.message));
 
-  // 拦截规格书域名（桌面同源 viiyong.com）→ 回本地 mock PDF，等价真实规格书响应
+  // 官网 /product/<ID> 详情页 → 含当日签名 datasheet 链接的 HTML；/datasheet/ → mock PDF
+  // 与桌面 resolveSpecPdfUrl 链路保持一致，带 CORS 头供 WebView/浏览器 fetch 解析
   await ctx.route(/https:\/\/www\.viiyong\.com\//, route => {
-    route.fulfill({ status: 200, contentType: 'application/pdf', body: MOCK_PDF });
+    const u = route.request().url();
+    if (/\/product\//.test(u)) {
+      route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: '<html><a href="https://www.viiyong.com/uploads/product-assets/datasheet/mock.pdf?token=e2e&amp;ts=1">datasheet</a></html>' });
+    } else {
+      route.fulfill({ status: 200, contentType: 'application/pdf',
+        headers: { 'Access-Control-Allow-Origin': '*' }, body: MOCK_PDF });
+    }
   });
 
   const results = [];
@@ -97,19 +106,61 @@ async function main() {
   const cardN = await page.locator('.rcard').count();
   ok('结果卡片渲染（' + cardN + ' 张）', cardN > 0);
 
-  // ③ 全选/反选/批量规格书（mock PDF 拦截 → 下载成功）
+  // ③ 卡片按钮文案「详情」+ 全选/反选/批量规格书（详情页解析签名 PDF → 文件下载，不 window.open）
   const specBtnN = await page.locator('.specbtn').count();
+  ok('卡片规格书按钮已改名为「详情」', specBtnN === 0 || (await page.locator('.specbtn').first().innerText()).trim() === '详情');
   await page.click('.selbar .mini2:has-text("全选")');
   const selAll = await page.evaluate(() => {
     const m = document.body.innerText.match(/已选 (\d+)/);
     return m ? +m[1] : 0;
   });
   ok('全选生效（已选 ' + selAll + '）', selAll === Math.min(cardN, 200));
+  await page.evaluate(() => {
+    window.__openCalls = [];
+    window.open = function(u) { window.__openCalls.push(u); return null; };
+  });
+  const downloads = [];
+  page.on('download', d => downloads.push(d.suggestedFilename()));
   await page.click('.selbar .mini2.primary2');
   if (specBtnN > 0) {
     ok('批量下载成功（无回退打开）', await waitText('下载 ' + selAll + ' 份'));
+    ok('下载不调用 window.open', await page.evaluate(() => window.__openCalls.length === 0));
+    ok('触发文件下载（a[download]）', downloads.length > 0 && downloads[0].endsWith('.pdf'));
   } else {
     ok('勾选行均无规格书 → 如实提示', await waitText('勾选的行都没有规格书'));
+  }
+  // ③½ 下载提示栏 + APK SAF 回调链路（防「下载中」卡死回归：回调必须挂 window）
+  if (specBtnN > 0) {
+    ok('下载提示栏显示完成态与 100%', await page.locator('.dlbar.ok').count() === 1 &&
+       (await page.locator('.dlbar .dlpct').innerText()).trim() === '100%');
+    ok('下载结束后按钮恢复（不卡「下载中」）', (await page.locator('.selbar .mini2.primary2').innerText()).trim() === '↓ 规格书');
+    await page.evaluate(() => {
+      window.AndroidBridge = {
+        pickSpecSave: json => {
+          const tasks = JSON.parse(json);
+          setTimeout(() => window.__bommatchSpecSaveProgress && window.__bommatchSpecSaveProgress(0, tasks.length, 45, tasks[0].saveName, '下载 PDF'), 40);
+          setTimeout(() => window.__bommatchSpecSaveCb && window.__bommatchSpecSaveCb(tasks.map(t => ({ name: t.saveName, ok: true, err: '' }))), 400);
+        }
+      };
+    });
+    await page.click('.selbar .mini2.primary2');
+    ok('APK 路径注册 window.__bommatchSpecSaveCb', await page.evaluate(() => typeof window.__bommatchSpecSaveCb === 'function'));
+    ok('下载提示栏实时显示进度（45%）', await waitText('45%'));
+    ok('APK 回调完成后提示成功且解除下载中', await waitText('已保存到所选位置') &&
+       await page.locator('.dlbar.ok').count() === 1 &&
+       (await page.locator('.selbar .mini2.primary2').innerText()).trim() === '↓ 规格书');
+    ok('回调结束后清理 window 全局钩子', await page.evaluate(() => !window.__bommatchSpecSaveCb && !window.__bommatchSpecSaveProgress));
+    await page.evaluate(() => {
+      window.AndroidBridge.pickSpecSave = json => {
+        const tasks = JSON.parse(json);
+        setTimeout(() => window.__bommatchSpecSaveCb && window.__bommatchSpecSaveCb(tasks.map(t => ({ name: t.saveName, ok: false, err: 'HTTP 403' }))), 40);
+      };
+    });
+    await page.click('.selbar .mini2.primary2');
+    ok('失败回调显示失败态并解除下载中', await waitText('失败 ' + selAll + ' 份') &&
+       await page.locator('.dlbar.fail').count() === 1 &&
+       (await page.locator('.selbar .mini2.primary2').innerText()).trim() === '↓ 规格书');
+    await page.evaluate(() => { delete window.AndroidBridge; });
   }
   await page.click('.selbar .mini2:has-text("反选")');
   ok('反选清零（全选态反选）', await waitText('已选 0'));

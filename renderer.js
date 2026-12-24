@@ -1,10 +1,13 @@
 // 渲染进程主逻辑
-const { ipcRenderer, shell, clipboard } = require('electron');
-const matcherCore = require('./matcher-core.js');
-const filterCore = require('./filter-core.js');
-const copyFormatCore = require('./copy-format-core.js');
-const resistorMatcher = require('./matcher-resistor.js');
-const { splitInputLines } = require('./utils.js');
+// P0-1：渲染进程已禁 nodeIntegration，Electron 能力经 preload.js 最小桥 window.bommatch 提供；
+// 核心模块由 core-loader.js 以普通脚本载入挂到 window.MC/FC/CFC/MR/BMUtils（下方接口变量名不变）
+const { ipcRenderer, shell, clipboard } = window.bommatch;
+const matcherCore = window.MC;
+const filterCore = window.FC;
+const copyFormatCore = window.CFC;
+const resistorMatcher = window.MR;
+// utils.js 以普通脚本载入时会在全局声明 function splitInputLines，故用 BMUtils 命名空间避免顶层 const 重名
+const BMUtils = window.BMUtils;
 
 // 厂家标识 → 中文名（大毅 tab 展示用）
 const RESISTOR_BRAND_LABEL = {
@@ -1150,6 +1153,10 @@ new Vue({
         return;
       }
       const full = this.specFullUrl(url);
+      if (!full) {
+        this.$message.warning('规格书链接不在官网白名单内');
+        return;
+      }
       let realUrl = full;
       if (url.startsWith('/product/')) {
         try {
@@ -1711,7 +1718,7 @@ new Vue({
     async runMultiFilter() {
       const text = (this.filterMultiText || '').trim();
       if (!text) { this.$message.warning('请输入产品型号'); return; }
-      const names = splitInputLines(text, m => this.$message.warning(m));
+      const names = BMUtils.splitInputLines(text, m => this.$message.warning(m));
       if (names.length === 0) { this.$message.warning('未识别到产品型号'); return; }
 
       if (!this.products) {
@@ -1955,7 +1962,7 @@ new Vue({
       } else {
         const text = (this.qmInputText || '').trim();
         if (!text) { this.$message.warning('请输入产品型号'); return; }
-        names = splitInputLines(text, m => this.$message.warning(m));
+        names = BMUtils.splitInputLines(text, m => this.$message.warning(m));
         if (names.length === 0) { this.$message.warning('未识别到产品型号'); return; }
       }
 
@@ -2109,7 +2116,7 @@ new Vue({
       } else {
         const text = (this.dyInputText || '').trim();
         if (!text) { this.$message.warning('请输入他牌电阻型号'); return; }
-        lines = splitInputLines(text, m => this.$message.warning(m));
+        lines = BMUtils.splitInputLines(text, m => this.$message.warning(m));
         if (lines.length === 0) { this.$message.warning('未识别到型号'); return; }
       }
 

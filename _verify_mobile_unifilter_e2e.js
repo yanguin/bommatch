@@ -9,6 +9,7 @@ const path = require('path');
 
 const ROOT = __dirname;
 const PORT = 8797;
+const XLSX = require(path.join(__dirname, 'node_modules', 'xlsx'));
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg' };
 
 let page = null;
@@ -122,12 +123,21 @@ async function main() {
   const btnTxt = (await page.locator('.cffbar .mini2').first().textContent()).trim();
   ok('产品库切品牌后按钮无计数', btnTxt === '筛选');
 
-  // ===== ③ BOM 匹配页 =====
+  // ===== ③ BOM 匹配页（2026-12-23 起仅文件模式） =====
   await page.click('.top .back');
   await page.click('.nav button:has-text("BOM 匹配")');
-  await page.click('.panel .seg.mini button:has-text("粘贴文本")');
-  await page.fill('.panel textarea', '贴片电容 0402 X7R 100nF 50V ±10%\nMLCC 0603 X5R 10uF 25V\nZZZZZZ 电容 999');
-  await page.click('.panel button.go:has-text("开始匹配")');
+  // 3 行测试簿：精确匹配 / 忽略偏差（±5% 库中无此档）/ 未解析，严格 parseDesc 口径
+  const bomWb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(bomWb, XLSX.utils.aoa_to_sheet([
+    ['物料描述'],
+    ['电容100nF/50V/X7R/±10%/0402'],
+    ['电容100nF/50V/X7R/±5%/0402'],
+    ['ZZZZZZ 电容 999']
+  ]), 'BOM');
+  await page.setInputFiles('input[type=file]', {
+    name: 'unifilter_bom.xlsx', mimeType: 'application/octet-stream',
+    buffer: XLSX.write(bomWb, { type: 'buffer', bookType: 'xlsx' })
+  });
   ok('BOM 匹配出结果（状态 chips）', await waitText('精确匹配'));
   ok('BOM 页列筛选 bar 常驻', await waitText('列筛选'));
   await page.click('.cffbar .mini2');
@@ -137,8 +147,7 @@ async function main() {
   const r4 = await condRatio();
   ok(`BOM 状态列筛选生效（${r4 ? r4.n + '/' + r4.total : '无'}）`, r4 && r4.n > 0 && r4.n < r4.total);
   await page.click('.cff-apply');
-  // chips 叠加（新引擎语义：粘贴模式也吃容差范围，X5R 10uF 命中忽略偏差；无容差 chip）：
-  // 列筛选（精确匹配）之上再点忽略偏差 chip → 0 行卡片；切回精确 chip → 1 行卡片
+  // chips 叠加：列筛选（精确匹配）之上再点忽略偏差 chip → 0 行卡片；切回精确 chip → 1 行卡片
   await page.click('.chips .chip:has-text("忽略偏差")');
   ok('BOM chips 与列筛选叠加（忽略偏差 chip ∩ 精确条件 → 0 行卡片）',
     await page.evaluate(() => document.querySelectorAll('.results .rcard').length === 0));

@@ -154,50 +154,89 @@ function compareVersions(v1, v2) {
   return 0;
 }
 
+// 重定向与响应体上限（防止循环 302 / 超大响应耗尽内存）
+const MAX_REDIRECTS = 5;
+const MAX_RESPONSE_BYTES = 1024 * 1024;
+
 /**
- * HTTP GET 请求（支持重定向，带 User-Agent）
+ * HTTPS GET 请求（支持同协议重定向，带 User-Agent；所有异常收敛进 callback）
+ * 仅允许 https：重定向落到 http/file 等非 HTTPS 时返回错误而非同步抛出，
+ * 使 checkLicense 能继续回落 Gitee API 备用链，不影响应用启动。
  * @param {string} url - 请求地址
  * @param {Function} callback - 回调 (err, data, statusCode)
+ * @param {number} [redirectsLeft] - 剩余重定向次数
  */
-function httpGet(url, callback) {
+function httpGet(url, callback, redirectsLeft) {
+  const left = typeof redirectsLeft === 'number' ? redirectsLeft : MAX_REDIRECTS;
+  let done = false; // 防止超时 destroy 触发的 error 事件导致 callback 二次调用
+  const finish = (err, data, status) => {
+    if (done) return;
+    done = true;
+    callback(err, data, status);
+  };
+
+  let target;
+  try {
+    target = new URL(String(url || ''), REMOTE_RAW_URL);
+    if (target.protocol !== 'https:') {
+      finish(new Error('仅允许 HTTPS 请求: ' + target.protocol), null, null);
+      return;
+    }
+  } catch (e) {
+    finish(e, null, null);
+    return;
+  }
+
   const options = {
     headers: {
       'User-Agent': 'BOMMatch/1.0 (Electron Desktop App)'
     }
   };
 
-  let done = false; // 防止超时 destroy 触发的 error 事件导致 callback 二次调用
-  const req = https.get(url, options, (res) => {
-    // 处理 3xx 重定向
-    if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-      res.resume();
-      httpGet(res.headers.location, callback);
-      return;
-    }
-    let data = '';
-    res.on('data', chunk => { data += chunk; });
-    res.on('end', () => {
-      if (!done) {
-        done = true;
-        callback(null, data, res.statusCode);
+  let req;
+  try {
+    req = https.get(target.href, options, (res) => {
+      // 处理 3xx 重定向（相对 location 基于当前 URL 解析，跳转 ≤5 次且不得降级到非 HTTPS）
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        done = true; // 父请求已移交，避免其后续 error 二次回调
+        if (left <= 0) {
+          callback(new Error('重定向次数超过 ' + MAX_REDIRECTS + ' 次'), null, null);
+          return;
+        }
+        let next;
+        try { next = new URL(res.headers.location, target.href); } catch (e) { callback(e, null, null); return; }
+        if (next.protocol !== 'https:') {
+          callback(new Error('拒绝非 HTTPS 重定向: ' + next.protocol), null, null);
+          return;
+        }
+        httpGet(next.href, callback, left - 1);
+        return;
       }
+      let data = '';
+      let bytes = 0;
+      res.on('data', chunk => {
+        bytes += chunk.length;
+        if (bytes > MAX_RESPONSE_BYTES) {
+          res.destroy();
+          finish(new Error('响应体超过 1MB 上限'), null, null);
+          return;
+        }
+        data += chunk;
+      });
+      res.on('end', () => finish(null, data, res.statusCode));
+      res.on('error', err => finish(err, null, null));
     });
-  });
+  } catch (e) {
+    finish(e, null, null);
+    return;
+  }
 
-  req.on('error', (err) => {
-    if (!done) {
-      done = true;
-      callback(err, null, null);
-    }
-  });
-
+  req.on('error', err => finish(err, null, null));
   // 10秒超时
   req.setTimeout(10000, () => {
     req.destroy();
-    if (!done) {
-      done = true;
-      callback(new Error('timeout'), null, null);
-    }
+    finish(new Error('timeout'), null, null);
   });
 }
 

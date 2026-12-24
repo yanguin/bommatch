@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
@@ -21,9 +22,18 @@ import android.webkit.WebViewClient;
 
 import androidx.webkit.WebViewAssetLoader;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * BOMMatch 移动版 WebView 壳（R1 路线：mobile/ 零改动渲染）。
@@ -35,9 +45,21 @@ import java.io.OutputStream;
 public class MainActivity extends Activity {
 
     private static final int REQ_FILE_CHOOSER = 4001;
+    private static final int REQ_SAVE_SPEC = 4002;
+
+    // JS 桥安全边界（2026-12-23 P0-2）：仅 APK 内置 https 源可调用桥，仅官网与签名 PDF 域可下载
+    private static final String APP_ORIGIN = "https://appassets.androidplatform.net";
+    private static final String APP_PAGE_PREFIX = APP_ORIGIN + "/assets/mobile/";
+    private static final int MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024;  // 单份规格书 / 导出文件 20MB 上限
+    private static final int MAX_HTML_BYTES = 2 * 1024 * 1024;       // 详情页 HTML 2MB 上限
+    private static final int MAX_BASE64_LEN = 28 * 1024 * 1024;      // 20MB 二进制的 base64 长度上限
+    private static final int MAX_TASKS_JSON_LEN = 256 * 1024;        // pickSpecSave 参数上限
+    private static final int MAX_REDIRECTS = 5;
 
     private WebView web;
     private ValueCallback<Uri[]> pendingFileCallback;
+    private String[] pendingSpecNames;
+    private String[] pendingSpecUrls;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -68,7 +90,7 @@ public class MainActivity extends Activity {
                 Uri url = request.getUrl();
                 String scheme = url.getScheme() == null ? "" : url.getScheme();
                 // 非 appassets 域（规格书页等外部链接）一律交给系统浏览器
-                if (!"https".equals(scheme) || !"appassets.androidplatform.net".equals(url.getHost())) {
+                if (!"https".equals(scheme) || !Uri.parse(APP_ORIGIN).getHost().equals(url.getHost())) {
                     try {
                         startActivity(new Intent(Intent.ACTION_VIEW, url));
                     } catch (Exception ignored) { }
@@ -120,7 +142,43 @@ public class MainActivity extends Activity {
         });
 
         setContentView(web);
-        web.loadUrl("https://appassets.androidplatform.net/assets/mobile/index.html");
+        web.loadUrl(APP_PAGE_PREFIX + "index.html");
+    }
+
+    /** 仅允许官网及其子域（与桌面 main.js isAllowedExternalUrl 同口径），拒绝 file/javascript/data 与 userinfo 混淆 */
+    private static boolean isAllowedUrl(String raw) {
+        if (raw == null || raw.isEmpty() || raw.length() > 4096) return false;
+        Uri u;
+        try { u = Uri.parse(raw); } catch (Exception e) { return false; }
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase();
+        String host = u.getHost() == null ? "" : u.getHost().toLowerCase();
+        if (!"http".equals(scheme) && !"https".equals(scheme)) return false;
+        if (u.getUserInfo() != null) return false;
+        return "viiyong.com".equals(host) || host.endsWith(".viiyong.com");
+    }
+
+    /** JS 桥调用来源校验：当前页面必须仍为 APK 内置 https 源 */
+    private boolean isTrustedOrigin() {
+        String cur = web == null ? null : web.getUrl();
+        return cur != null && cur.startsWith(APP_PAGE_PREFIX);
+    }
+
+    /** 文件名消毒：去路径分隔符/控制字符，防连续点，限长 120 */
+    private static String sanitizeFileName(String name, String fallback) {
+        if (name == null) return fallback;
+        String s = name.trim().replaceAll("[\\\\/:*?\"<>|\\x00-\\x1F]", "_").replaceAll("\\.{2,}", ".");
+        if (s.isEmpty() || ".".equals(s) || "..".equals(s)) return fallback;
+        return s.length() > 120 ? s.substring(0, 120) : s;
+    }
+
+    /** 按扩展名给出 MIME（规格书 PDF / 导出 xlsx / csv，不再写死 application/pdf） */
+    private static String mimeForName(String name) {
+        String n = name == null ? "" : name.toLowerCase();
+        if (n.endsWith(".xlsx")) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        if (n.endsWith(".xls")) return "application/vnd.ms-excel";
+        if (n.endsWith(".csv")) return "text/csv";
+        if (n.endsWith(".pdf")) return "application/pdf";
+        return "application/octet-stream";
     }
 
     @Override
@@ -136,6 +194,17 @@ public class MainActivity extends Activity {
             }
             pendingFileCallback.onReceiveValue(uris);
             pendingFileCallback = null;
+        } else if (requestCode == REQ_SAVE_SPEC) {
+            final String[] names = pendingSpecNames;
+            final String[] urls = pendingSpecUrls;
+            pendingSpecNames = null;
+            pendingSpecUrls = null;
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+                notifySpecSave(new JSONArray(), "已取消保存");
+                return;
+            }
+            final Uri picked = data.getData();
+            new Thread(() -> doSpecSave(picked, names, urls)).start();
         } else {
             super.onActivityResult(requestCode, resultCode, data);
         }
@@ -150,33 +219,231 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * 规格书下载：SAF 文件选择器（单份 ACTION_CREATE_DOCUMENT 选位置/文件名，
+     * 多份 ACTION_OPEN_DOCUMENT_TREE 选目标文件夹），随后 Java 原生解析详情页并下载 PDF 写入。
+     * 原生下载规避 WebView 跨域限制，且不再 window.open 打开浏览器预览。
+     * 过程中通过 __bommatchSpecSaveProgress 向 JS 实时回报进度，完成后 __bommatchSpecSaveCb 回报结果。
+     */
+    private void doSpecSave(Uri picked, String[] names, String[] urls) {
+        JSONArray results = new JSONArray();
+        final int n = names.length;
+        notifySpecProgress(0, n, 0, "", "准备下载");
+        for (int i = 0; i < n; i++) {
+            String name = sanitizeFileName(names[i], "规格书.pdf");
+            String err = null;
+            try {
+                notifySpecProgress(i, n, pct(i, n, 0), name, "解析规格书链接");
+                final int idx = i;
+                if (!isAllowedUrl(urls[i])) throw new Exception("规格书链接不在允许域名内");
+                String realUrl = resolvePdfUrlNative(urls[i]);
+                if (realUrl == null) throw new Exception("无法解析规格书 PDF 链接");
+                byte[] bytes = httpGetBytes(realUrl, 20000, p -> {
+                    if (p >= 0 && p <= 100) notifySpecProgress(idx, n, pct(idx, n, p), name, "下载 PDF");
+                });
+                if (bytes.length == 0) throw new Exception("规格书内容为空");
+                notifySpecProgress(i, n, pct(i, n, 99), name, "写入文件");
+                Uri dest = (n == 1) ? picked
+                        : DocumentsContract.createDocument(getContentResolver(), picked, mimeForName(name), name);
+                if (dest == null) throw new Exception("目标文件创建失败");
+                try (OutputStream os = getContentResolver().openOutputStream(dest)) {
+                    if (os == null) throw new Exception("目标文件不可写");
+                    os.write(bytes);
+                    os.flush();
+                }
+            } catch (Exception e) {
+                err = e.getMessage() == null ? "下载失败" : e.getMessage();
+            }
+            notifySpecProgress(i + 1, n, pct(i + 1, n, 0), name, err == null ? "已完成" : "失败");
+            try {
+                results.put(new JSONObject().put("name", name).put("ok", err == null).put("err", err == null ? "" : err));
+            } catch (Exception ignored) { }
+        }
+        notifySpecSave(results, "");
+    }
+
+    private static int pct(int done, int total, int innerPct) {
+        if (total <= 0 || done >= total) return 100;
+        return Math.max(0, Math.min(99, (done * 100 + innerPct) / total));
+    }
+
+    /** 实时进度回调 → JS 下载提示栏（done=已完成份数，total=总份数，pct=总百分比）。 */
+    private void notifySpecProgress(int done, int total, int pct, String name, String phase) {
+        final StringBuilder js = new StringBuilder();
+        js.append("window.__bommatchSpecSaveProgress && window.__bommatchSpecSaveProgress(")
+                .append(done).append(',').append(total).append(',').append(pct).append(',')
+                .append(JSONObject.quote(name == null ? "" : name)).append(',')
+                .append(JSONObject.quote(phase == null ? "" : phase)).append(");");
+        evalJs(js.toString());
+    }
+
+    private void notifySpecSave(JSONArray results, String cancelReason) {
+        final StringBuilder js = new StringBuilder();
+        js.append("window.__bommatchSpecSaveCb && window.__bommatchSpecSaveCb(");
+        if (cancelReason != null && !cancelReason.isEmpty()) {
+            js.append("[{name:'',ok:false,err:").append(JSONObject.quote(cancelReason)).append("}]");
+        } else {
+            js.append(results.toString());
+        }
+        js.append(");");
+        evalJs(js.toString());
+    }
+
+    private void evalJs(final String js) {
+        runOnUiThread(() -> {
+            if (web != null) web.evaluateJavascript(js, null);
+        });
+    }
+
+    /** 官网详情页 /product/<ID> → 当日签名 PDF 链接（与桌面 main.js resolveSpecPdfUrl 同规则）。 */
+    private static String resolvePdfUrlNative(String url) throws Exception {
+        if (!isAllowedUrl(url)) return null;
+        if (!url.contains("/product/")) return url;
+        String html = new String(httpGetBytes(url, 15000, MAX_HTML_BYTES, null), "UTF-8");
+        Matcher m = Pattern.compile("https?://[^\"'\\s\\\\]+/datasheet/[^\"'\\s\\\\]+\\.pdf(\\?[^\"'\\s\\\\]*)?").matcher(html);
+        if (!m.find()) return null;
+        String found = m.group(0).replace("&amp;", "&");
+        return isAllowedUrl(found) ? found : null;
+    }
+
+    private interface DownloadProgress {
+        void onProgress(int percent);
+    }
+
+    private static byte[] httpGetBytes(String url, int timeoutMs) throws Exception {
+        return httpGetBytes(url, timeoutMs, MAX_DOWNLOAD_BYTES, null);
+    }
+
+    private static byte[] httpGetBytes(String url, int timeoutMs, DownloadProgress progress) throws Exception {
+        return httpGetBytes(url, timeoutMs, MAX_DOWNLOAD_BYTES, progress);
+    }
+
+    /** 流式下载：逐跳校验域名白名单与重定向次数，超过 maxBytes 立即中止，防 OOM 与外域跳转。 */
+    private static byte[] httpGetBytes(String url, int timeoutMs, int maxBytes, DownloadProgress progress) throws Exception {
+        String current = url;
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            if (!isAllowedUrl(current)) throw new Exception("下载链接不在允许域名内");
+            HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(timeoutMs);
+            conn.setReadTimeout(timeoutMs);
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) BOMMatch/1.0");
+            try {
+                int code = conn.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String loc = conn.getHeaderField("Location");
+                    if (loc == null) throw new Exception("HTTP " + code + " 缺少重定向地址");
+                    current = new URL(new URL(current), loc).toString();
+                    continue;
+                }
+                if (code != 200) throw new Exception("HTTP " + code);
+                long total = conn.getContentLengthLong();
+                if (total > maxBytes) throw new Exception("文件超过大小上限");
+                InputStream is = conn.getInputStream();
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int len;
+                int lastPct = -1;
+                try {
+                    while ((len = is.read(buf)) != -1) {
+                        if (bos.size() + len > maxBytes) throw new Exception("文件超过大小上限");
+                        bos.write(buf, 0, len);
+                        if (progress != null && total > 0) {
+                            int p = (int) (bos.size() * 100L / total);
+                            if (p != lastPct) { lastPct = p; progress.onProgress(Math.min(100, p)); }
+                        }
+                    }
+                } finally {
+                    is.close();
+                }
+                return bos.toByteArray();
+            } finally {
+                conn.disconnect();
+            }
+        }
+        throw new Exception("重定向次数过多");
+    }
+
     /** JS 桥：规格书 PDF 直接落盘到系统「下载」目录（API 29+ 走 MediaStore，无需存储权限）。 */
     private class FileBridge {
         @JavascriptInterface
-        public String saveFile(String name, String base64) {
+        public void pickSpecSave(String tasksJson) {
+            if (!isTrustedOrigin()) {
+                notifySpecSave(new JSONArray(), "非法调用来源");
+                return;
+            }
             try {
+                if (tasksJson == null || tasksJson.length() > MAX_TASKS_JSON_LEN) throw new Exception("保存参数过大");
+                final JSONArray arr = new JSONArray(tasksJson);
+                final int n = arr.length();
+                if (n == 0) return;
+                pendingSpecNames = new String[n];
+                pendingSpecUrls = new String[n];
+                for (int i = 0; i < n; i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    String url = o.optString("url", "");
+                    if (!isAllowedUrl(url)) {
+                        pendingSpecNames = null;
+                        pendingSpecUrls = null;
+                        notifySpecSave(new JSONArray(), "规格书链接不在允许域名内");
+                        return;
+                    }
+                    pendingSpecNames[i] = sanitizeFileName(o.optString("saveName", ""), "规格书.pdf");
+                    pendingSpecUrls[i] = url;
+                }
+                runOnUiThread(() -> {
+                    Intent intent;
+                    if (n == 1) {
+                        intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                        intent.addCategory(Intent.CATEGORY_OPENABLE);
+                        intent.setType(mimeForName(pendingSpecNames[0]));
+                        intent.putExtra(Intent.EXTRA_TITLE, pendingSpecNames[0]);
+                    } else {
+                        intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    }
+                    try {
+                        startActivityForResult(intent, REQ_SAVE_SPEC);
+                    } catch (Exception e) {
+                        pendingSpecNames = null;
+                        pendingSpecUrls = null;
+                        notifySpecSave(new JSONArray(), "无法打开文件选择器：" + e.getMessage());
+                    }
+                });
+            } catch (Exception e) {
+                notifySpecSave(new JSONArray(), "保存参数无效：" + e.getMessage());
+            }
+        }
+
+        @JavascriptInterface
+        public String saveFile(String name, String base64) {
+            if (!isTrustedOrigin()) return "保存失败：非法调用来源";
+            try {
+                if (base64 == null || base64.length() > MAX_BASE64_LEN) return "保存失败：文件内容过大";
                 byte[] data = Base64.decode(base64, Base64.DEFAULT);
-                String safe = (name == null || name.trim().isEmpty()) ? "download.pdf"
-                        : name.replaceAll("[\\\\/:*?\"<>|]", "_");
+                if (data.length > MAX_DOWNLOAD_BYTES) return "保存失败：文件内容过大";
+                String safe = sanitizeFileName(name, "download.pdf");
                 if (Build.VERSION.SDK_INT >= 29) {
                     ContentValues cv = new ContentValues();
                     cv.put(MediaStore.Downloads.DISPLAY_NAME, safe);
-                    cv.put(MediaStore.Downloads.MIME_TYPE, "application/pdf");
+                    cv.put(MediaStore.Downloads.MIME_TYPE, mimeForName(safe));
                     Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
                     if (uri == null) return "保存失败：Downloads 注册失败";
-                    OutputStream os = getContentResolver().openOutputStream(uri);
-                    if (os == null) return "保存失败：输出流不可用";
-                    os.write(data);
-                    os.close();
+                    try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                        if (os == null) return "保存失败：输出流不可用";
+                        os.write(data);
+                    }
                     return "OK";
                 }
                 // API < 29：写应用专属下载目录（无需权限；路径如实返回供 JS toast 展示）
                 File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
                 if (dir == null) dir = getFilesDir();
                 File out = new File(dir, safe);
-                FileOutputStream fos = new FileOutputStream(out);
-                fos.write(data);
-                fos.close();
+                try (FileOutputStream fos = new FileOutputStream(out)) {
+                    fos.write(data);
+                }
                 return "OK:" + out.getAbsolutePath();
             } catch (Exception e) {
                 return "保存失败：" + e.getMessage();

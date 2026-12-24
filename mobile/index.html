@@ -25,7 +25,8 @@ body{font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-s
 /* 顶部 */
 .top{display:flex;align-items:center;gap:10px;margin-bottom:4px;}
 .top .back{width:34px;height:34px;border-radius:10px;background:var(--card);box-shadow:var(--shadow);
-  display:flex;align-items:center;justify-content:center;border:none;color:var(--ink);font-size:18px;cursor:pointer;}
+  display:flex;align-items:center;justify-content:center;border:none;color:var(--ink);font-size:18px;line-height:1;cursor:pointer;}
+.top .back svg{display:block;width:20px;height:20px;flex-shrink:0;}
 .h1{font-size:24px;font-weight:800;letter-spacing:.5px;}
 .h1.small{font-size:19px;}
 .ver{margin-left:auto;font-size:11px;color:var(--primary);background:var(--primary-tint);
@@ -137,10 +138,43 @@ textarea:focus{background:#EBF0F7;}
 .copyfmt-menu button:last-child{border-bottom:none;}
 .copyfmt-menu button:active{background:#F0F5FB;}
 .copyfmt-menu .ex{display:block;margin-top:2px;font-size:10px;font-weight:400;color:var(--sub);font-family:ui-monospace,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.copyfmt-menu .ffCopyDlgBtn{color:var(--primary);border-top:1px solid var(--line);}
+/* 自定义复制格式弹窗（对齐电脑端 copyDlg：字段胶囊/分隔符/风格/多行换行或 Tab/实时预览） */
+.sheet.copydlg{max-height:86vh;padding-bottom:calc(16px + env(safe-area-inset-bottom));}
+.copydlg .cd-sect{margin-top:12px;}
+.copydlg .cd-lb{font-size:11.5px;font-weight:700;color:var(--sub);margin-bottom:6px;display:flex;align-items:center;gap:8px;}
+.copydlg .cd-link{margin-left:auto;border:none;background:transparent;color:var(--primary);font-size:11px;font-family:inherit;cursor:pointer;padding:0;}
+.copydlg .cd-presets,.copydlg .cd-tokens,.copydlg .cd-adds{display:flex;flex-wrap:wrap;gap:6px;}
+.copydlg .cd-pill,.copydlg .cd-tok,.copydlg .cd-add{font-size:11px;font-weight:600;border-radius:7px;padding:4px 8px;cursor:pointer;user-select:none;}
+.copydlg .cd-pill{background:#F0F5FB;color:var(--text);border:1px solid var(--line);}
+.copydlg .cd-tok{background:var(--primary-tint);color:var(--primary);border:1px solid var(--primary);}
+.copydlg .cd-add{background:var(--card);color:var(--sub);border:1px dashed var(--line);}
+.copydlg .cd-pill b,.copydlg .cd-tok b,.copydlg .cd-tok a{font-style:normal;margin-left:5px;color:var(--sub);font-weight:700;}
+.copydlg .cd-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;font-size:11.5px;color:var(--text);}
+.copydlg .cd-row label{display:flex;align-items:center;gap:5px;font-weight:600;}
+.copydlg input[type=text],.copydlg select,.copydlg .cd-name{font-family:inherit;font-size:12px;border:1px solid var(--line);border-radius:7px;padding:5px 8px;background:var(--card);color:var(--text);}
+.copydlg .cd-name{width:100%;box-sizing:border-box;}
+.copydlg .cd-pre{background:#F5F8FB;border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin:0;
+  font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.6;white-space:pre-wrap;word-break:break-all;overflow-wrap:anywhere;}
+.copydlg .cd-btns{display:flex;gap:10px;margin-top:14px;}
+.copydlg .cd-btns button{flex:1;border:none;border-radius:9px;padding:10px;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;}
+.copydlg .cd-sec{background:#F0F5FB;color:var(--primary);}
+.copydlg .cd-pri{background:var(--primary);color:#fff;}
 .selbar .mini2{border:1px solid var(--line);background:#F7FAFD;color:var(--text);border-radius:8px;font-size:11.5px;font-weight:600;font-family:inherit;padding:5px 10px;cursor:pointer;}
 .selbar .mini2.primary2{background:var(--primary);border-color:var(--primary);color:#fff;}
 .selbar .mini2:disabled{opacity:.5;}
 .selbar .seln{margin-left:auto;font-size:11.5px;color:var(--sub);}
+/* 规格书下载进度条（实时百分比 + 成功/失败状态） */
+.dlbar{margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:10px 12px;}
+.dlbar .dlrow{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--text);}
+.dlbar .dlpct{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--primary);font-weight:700;}
+.dlbar .dlmsg{margin-top:4px;font-size:11px;color:var(--sub);line-height:1.45;word-break:break-all;}
+.dlbar .dltrack{margin-top:8px;height:7px;background:#E7EEF7;border-radius:99px;overflow:hidden;}
+.dlbar .dlfill{height:100%;background:var(--primary);border-radius:99px;transition:width .18s ease-out;}
+.dlbar.ok .dlpct{color:#1B8A4B;}.dlbar.ok .dlfill{background:#1B8A4B;}
+.dlbar.fail .dlpct{color:var(--red);}.dlbar.fail .dlfill{background:var(--red);}
+.dlbar.cancel .dlpct{color:var(--sub);}.dlbar.cancel .dlfill{background:var(--sub);}
+.dlbar .dlx{border:none;background:transparent;color:var(--sub);font-size:15px;font-family:inherit;cursor:pointer;padding:0 2px;}
 /* 2026-12-22 列筛选（钦定图 1 样式：徽章+搜索结果+可输入列下拉+列值勾选+自定义值+筛选/重置，多列 AND） */
 .cffbar{display:flex;align-items:center;gap:8px;margin-top:8px;}
 .cffbar .seln{margin-left:auto;font-size:11.5px;color:var(--sub);flex-shrink:0;}
@@ -257,10 +291,27 @@ textarea:focus{background:#EBF0F7;}
 .splash .s{font-size:12px;color:var(--sub);}
 .fade{opacity:0;pointer-events:none;}
 /* 命名规则 */
-.nimg{width:100%;display:block;margin-top:12px;border-radius:12px;box-shadow:var(--shadow);background:#fff;}
+.nimg{width:100%;display:block;margin-top:12px;border-radius:12px;box-shadow:var(--shadow);background:#fff;cursor:zoom-in;}
 .pdf-frame{width:100%;height:70vh;border:none;margin-top:12px;border-radius:12px;background:#fff;box-shadow:var(--shadow);}
 .del-tab{margin-left:auto;border:1px solid var(--red-tint);background:var(--red-tint);color:var(--red);
   border-radius:9px;padding:6px 12px;font-size:12px;font-weight:700;font-family:inherit;cursor:pointer;}
+/* 命名规则图片全屏预览（2026-12-23：点击放大 + 双指缩放 + 拖动） */
+.imgviewer{position:fixed;inset:0;z-index:90;background:rgba(8,16,28,.94);color:#fff;
+  display:flex;flex-direction:column;touch-action:none;}
+.iv-hd{display:flex;align-items:center;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-top));
+  background:rgba(0,0,0,.3);flex-shrink:0;}
+.iv-tt{flex:1;min-width:0;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.iv-acts{display:flex;align-items:center;gap:6px;flex-shrink:0;}
+.iv-btn{border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.12);color:#fff;
+  border-radius:8px;min-width:32px;height:32px;padding:0 8px;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer;}
+.iv-btn:active{background:rgba(255,255,255,.26);}
+.iv-close{border-color:rgba(255,255,255,.45);}
+.iv-pct{font-size:12px;min-width:40px;text-align:center;color:rgba(255,255,255,.85);}
+.iv-stage{flex:1;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;touch-action:none;}
+.iv-img{max-width:100%;max-height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;
+  transform-origin:center center;will-change:transform;}
+.iv-hint{flex-shrink:0;text-align:center;font-size:11px;color:rgba(255,255,255,.62);
+  padding:8px 12px calc(10px + env(safe-area-inset-bottom));}
 /* 产品库模块（首页）与管理页 */
 .libmod{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:6px 14px;}
 .libmod-hd{display:flex;align-items:center;padding:9px 0 7px;border-bottom:1px solid var(--line);}
@@ -356,25 +407,15 @@ textarea:focus{background:#EBF0F7;}
       <div class="empty" v-else>暂无记录</div>
     </template>
 
-    <!-- ===== BOM 匹配（2026-12-22 对齐桌面 exe：文件/粘贴双模式 + 列名/系列/容差 + 9 卡统计 + 系列分组结果 + sheet 标签 + 导出 Excel） ===== -->
+    <!-- ===== BOM 匹配（2026-12-22 对齐桌面 exe：仅文件选择 + 列名/系列/容差 + 9 卡统计 + 系列分组结果 + sheet 标签 + 导出 Excel；2026-12-23 移除粘贴文本入口，与型号筛选多型号页功能重复） ===== -->
     <template v-if="view==='bom'">
-      <div class="top"><button class="back" @click="go('home')">‹</button><div class="h1 small">BOM 匹配</div><div class="brandtag" v-if="wrCount">{{ wrCount.toLocaleString() }} 条库</div></div>
+      <div class="top"><button class="back" @click="go('home')" aria-label="返回首页"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><div class="h1 small">BOM 匹配</div><div class="brandtag" v-if="wrCount">{{ wrCount.toLocaleString() }} 条库</div></div>
       <div class="panel">
         <div class="cap">匹配输入</div>
-        <div class="seg mini" style="width:160px">
-          <button :class="{on: bomInputMode==='file'}" @click="bomInputMode='file'">选择文件</button>
-          <button :class="{on: bomInputMode==='paste'}" @click="bomInputMode='paste'">粘贴文本</button>
-        </div>
-        <template v-if="bomInputMode==='file'">
-          <input ref="bomFile" type="file" accept=".xlsx,.xls,.csv" style="display:none" @change="onBomFile">
-          <button class="go" style="margin-top:10px" @click="$refs.bomFile.click()">选择 Excel / CSV 文件</button>
-          <div class="hint" v-if="bomFileName">已选：{{ bomFileName }}</div>
-        </template>
-        <template v-else>
-          <textarea style="margin-top:10px" v-model="bomText" placeholder="贴片电容 0402 X7R 100nF 50V ±10%&#10;MLCC 0603 X5R 10uF 25V&#10;电容 22UF/16V 封装1206±20% X7R"></textarea>
-          <div class="hint">每行一条物料描述，例：贴片电容 0402 X7R 100nF 50V ±10%</div>
-        </template>
-        <div class="ft" style="margin-top:12px">规格描述列名（文件模式生效，支持自定义）</div>
+        <input ref="bomFile" type="file" accept=".xlsx,.xls,.csv" style="display:none" @change="onBomFile">
+        <button class="go" style="margin-top:10px" @click="$refs.bomFile.click()">选择 Excel / CSV 文件</button>
+        <div class="hint" v-if="bomFileName">已选：{{ bomFileName }}</div>
+        <div class="ft" style="margin-top:12px">规格描述列名（支持自定义）</div>
         <div class="frow">
           <input v-model="bomDescCol" placeholder="物料描述">
           <button class="go mini" @click="bomDescCol='物料描述'">默认</button>
@@ -388,8 +429,14 @@ textarea:focus{background:#EBF0F7;}
           <input v-model.number="bomFuzzy" inputmode="decimal" placeholder="5">
           <span class="unitfix">% 内匹配</span>
         </div>
-        <button class="go" style="margin-top:14px" @click="runBom" :disabled="!indexReady || !bomHasInput || bomMatching">{{ bomMatching ? '匹配中…' : '开始匹配' }}{{ indexReady ? '' : '（库加载中…）' }}</button>
       </div>
+      <!-- 2026-12-23 对齐型号筛选多型号页：开始匹配固定在页面底部操作条；匹配完成后由结果区 .actions（重新输入/导出 Excel）接管底部 -->
+      <template v-if="!bomDone">
+        <div style="height:64px"></div>
+        <div class="ffbar">
+          <button class="go" @click="runBom" :disabled="!indexReady || !bomHasInput || bomMatching">{{ bomMatching ? '匹配中…' : '开始匹配' }}{{ indexReady ? '' : '（库加载中…）' }}</button>
+        </div>
+      </template>
 
       <template v-if="bomDone">
         <div class="stats g3">
@@ -449,7 +496,7 @@ textarea:focus{background:#EBF0F7;}
 
     <!-- ===== 型号筛选（桌面 filter-core.js 同源链路：单型号筛选表单 / 多型号顺序匹配） ===== -->
     <template v-if="view==='filter'">
-      <div class="top"><button class="back" @click="go('home')">‹</button><div class="h1 small">型号筛选</div><div class="brandtag">微容 MLCC</div></div>
+      <div class="top"><button class="back" @click="go('home')" aria-label="返回首页"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><div class="h1 small">型号筛选</div><div class="brandtag">微容 MLCC</div></div>
       <div class="seg">
         <button :class="{on: ffMode==='single'}" @click="ffSetMode('single')">单型号</button>
         <button :class="{on: ffMode==='multi'}" @click="ffSetMode('multi')">多型号</button>
@@ -553,11 +600,22 @@ textarea:focus{background:#EBF0F7;}
           <span class="seln">已选 {{ ffSelCount }}</span>
           <!-- 复制详细信息（与电脑端模板引擎同源 copy-format-core.js；复制勾选行，格式/预设与电脑端一致） -->
           <button class="mini2 ffCopyDetail" @click="ffCopyDetail" :disabled="!ffSelCount">复制详细信息（{{ ffCopyLastPreset.name }}）</button>
+          <button class="mini2 ffCopyModels" @click="ffCopySelectedModels" :disabled="!ffSelCount">复制产品型号</button>
           <button class="mini2 ffCopyFmtBtn" @click="ffCopyMenuOpen=!ffCopyMenuOpen" :disabled="!ffSelCount">格式 ▾</button>
           <button class="mini2 primary2" @click="ffDownloadSelected" :disabled="ffDownloading">{{ ffDownloading ? '下载中…' : '↓ 规格书' }}</button>
         </div>
+        <div class="dlbar" :class="ffDlState" v-if="ffDlVisible">
+          <div class="dlrow">
+            <span>{{ ffDlState==='running' ? '规格书下载中' : (ffDlState==='ok' ? '下载完成' : (ffDlState==='cancel' ? '已取消下载' : '下载失败')) }}</span>
+            <span class="dlpct">{{ ffDlPct }}%</span>
+            <button class="dlx" @click="ffDlClose" aria-label="关闭下载提示">✕</button>
+          </div>
+          <div class="dltrack"><div class="dlfill" :style="{ width: ffDlPct + '%' }"></div></div>
+          <div class="dlmsg">{{ ffDlMsg }}</div>
+        </div>
         <div class="copyfmt-menu" v-if="ffCopyMenuOpen && ffSelCount">
           <button class="ffCopyFmtItem" v-for="p in ffCopyPresets" :key="p.id" @click="ffCopyWithCfg(p.id)">{{ p.name }}<span class="ex">{{ p.example }}</span></button>
+          <button class="ffCopyDlgBtn" @click="ffOpenCopyDlg">自定义复制格式…</button>
         </div>
         <!-- 2026-12-22 统一列筛选组件（五页共用）：基准配置 = 型号筛选 8 列 -->
         <colfilter :rows="ffBaseRows" :cols="ffFilterCols" :search-fn="ffSearchText" @filtered="cfFilteredRows = $event"></colfilter>
@@ -569,7 +627,7 @@ textarea:focus{background:#EBF0F7;}
                 <div class="desc" v-if="r.inputName && r.inputName !== r.productName">{{ r.inputName }}</div>
                 <div class="model" v-if="r.productName">{{ r.productName }}</div>
               </div>
-              <button class="specbtn" v-if="r.specs && r.specs.length" @click="ffOpenSpec(r)">规格书</button>
+              <button class="specbtn" v-if="r.specs && r.specs.length" @click="ffOpenDetail(r)">详情</button>
             </div>
             <div class="meta" v-if="r.productName"><span class="pill b">{{ r.series }}</span><span class="pill" v-if="r.size">{{ r.size }}</span><span class="pill" v-if="r.capacity">{{ r.capacity }}</span><span class="pill" v-if="r.capacityDeviation">{{ r.capacityDeviation }}</span><span class="pill" v-if="r.voltage">{{ r.voltage }}V</span><span class="pill" v-if="r.tempCharacteristics">{{ r.tempCharacteristics }}</span></div>
             <div class="meta feat" v-if="r.features">特点：{{ r.features }}</div>
@@ -583,7 +641,7 @@ textarea:focus{background:#EBF0F7;}
 
     <!-- ===== 大毅换算 ===== -->
     <template v-if="view==='dayi'">
-      <div class="top"><button class="back" @click="go('home')">‹</button><div class="h1 small">大毅电阻换算</div><div class="brandtag">大毅</div></div>
+      <div class="top"><button class="back" @click="go('home')" aria-label="返回首页"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><div class="h1 small">大毅电阻换算</div><div class="brandtag">大毅</div></div>
       <div class="panel" v-if="!dyDone">
         <div class="cap">换算输入 · 多型号</div>
         <div class="hint">国巨 / 兴亚 / 罗姆 / 威世 / 普森美 / 大毅，每行一个</div>
@@ -612,7 +670,7 @@ textarea:focus{background:#EBF0F7;}
 
     <!-- ===== 强茂 MOSFET ===== -->
     <template v-if="view==='qm'">
-      <div class="top"><button class="back" @click="go('home')">‹</button><div class="h1 small">强茂 MOSFET 查询</div><div class="brandtag">强茂</div></div>
+      <div class="top"><button class="back" @click="go('home')" aria-label="返回首页"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><div class="h1 small">强茂 MOSFET 查询</div><div class="brandtag">强茂</div></div>
       <!-- 2026-12-22 统一列筛选组件：原搜索框并入（列=封装/VDS/ID/结构） -->
       <colfilter v-if="qmCount" :rows="qmData.list" :cols="qmCols" :search-fn="qmSearch" @filtered="qmCf = $event"></colfilter>
       <div class="plist">
@@ -647,7 +705,7 @@ textarea:focus{background:#EBF0F7;}
 
     <!-- ===== 产品库浏览 ===== -->
     <template v-if="view==='lib'">
-      <div class="top"><button class="back" @click="go('home')">‹</button><div class="h1 small">产品库</div><div class="brandtag">{{ libBrand==='wr' ? '微容 '+ (wrCount? wrCount.toLocaleString():'…') +' 条' : '强茂 '+ (qmCount||'…') +' 条' }}</div></div>
+      <div class="top"><button class="back" @click="go('home')" aria-label="返回首页"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><div class="h1 small">产品库</div><div class="brandtag">{{ libBrand==='wr' ? '微容 '+ (wrCount? wrCount.toLocaleString():'…') +' 条' : '强茂 '+ (qmCount||'…') +' 条' }}</div></div>
       <div class="chips">
         <button class="chip" :class="{on: libBrand==='wr'}" @click="libBrand='wr'">微容 MLCC</button>
         <button class="chip" :class="{on: libBrand==='qm'}" @click="openLib('qm')">强茂 MOSFET</button>
@@ -685,7 +743,7 @@ textarea:focus{background:#EBF0F7;}
     </template>
     <!-- ===== 命名规则 ===== -->
     <template v-if="view==='naming'">
-      <div class="top"><button class="back" @click="go('home')">‹</button><div class="h1 small">命名规则</div><div class="brandtag">图库</div></div>
+      <div class="top"><button class="back" @click="go('home')" aria-label="返回首页"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><div class="h1 small">命名规则</div><div class="brandtag">图库</div></div>
       <div class="chips">
         <button class="chip" :class="{on: namingTab==='viiyong'}" @click="namingTab='viiyong'">微容</button>
         <button class="chip" :class="{on: namingTab==='murata'}" @click="namingTab='murata'">村田</button>
@@ -694,10 +752,12 @@ textarea:focus{background:#EBF0F7;}
       </div>
       <input ref="namingFile" type="file" accept="image/*,application/pdf" multiple style="display:none" @change="onNamingFiles">
       <div v-if="namingTab==='viiyong'">
-        <img class="nimg" v-for="n in 3" :key="n" :src="'assets/rules/'+n+'.png'" :alt="'微容命名规则 '+n" loading="lazy">
+        <img class="nimg" v-for="n in 3" :key="n" :src="'assets/rules/'+n+'.png'" :alt="'微容命名规则 '+n" loading="lazy"
+             @click="openImgViewer($event.currentTarget.src, $event.currentTarget.alt)">
       </div>
       <div v-else-if="namingTab==='murata'">
-        <img class="nimg" v-for="n in 4" :key="n" :src="'assets/rules/murata_0'+n+'.png'" :alt="'村田命名规则 '+n" loading="lazy">
+        <img class="nimg" v-for="n in 4" :key="n" :src="'assets/rules/murata_0'+n+'.png'" :alt="'村田命名规则 '+n" loading="lazy"
+             @click="openImgViewer($event.currentTarget.src, $event.currentTarget.alt)">
       </div>
       <template v-else-if="currentCustom">
         <div class="panel" style="display:flex;align-items:center;gap:10px;padding:12px 16px;">
@@ -705,7 +765,8 @@ textarea:focus{background:#EBF0F7;}
           <button class="del-tab" @click="delCustom(currentCustom)">删除此页签</button>
         </div>
         <div v-if="currentCustom.type==='img'">
-          <img class="nimg" :src="currentCustom.url" :alt="currentCustom.name">
+          <img class="nimg" :src="currentCustom.url" :alt="currentCustom.name"
+               @click="openImgViewer($event.currentTarget.src, $event.currentTarget.alt)">
         </div>
         <template v-else>
           <div class="panel">
@@ -720,7 +781,7 @@ textarea:focus{background:#EBF0F7;}
 
     <!-- ===== 产品库管理 ===== -->
     <template v-if="view==='libmgmt'">
-      <div class="top"><button class="back" @click="go('home')">‹</button><div class="h1 small">产品库管理</div></div>
+      <div class="top"><button class="back" @click="go('home')" aria-label="返回首页"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><div class="h1 small">产品库管理</div></div>
 
       <div class="hsec">当前使用产品库</div>
       <div class="libmod">
@@ -795,6 +856,63 @@ textarea:focus{background:#EBF0F7;}
     <button :class="{on: false}" @click="go('bom')"><span class="ic">▦</span>BOM 匹配</button>
     <button :class="{on: false}" @click="go('filter')"><span class="ic">⌕</span>型号筛选</button>
     <button :class="{on: view==='naming'}" @click="go('naming')"><span class="ic">▤</span>命名规则</button>
+  </div>
+
+  <!-- 命名规则图片全屏预览：点击任意位置关闭 / 双指缩放 / 单指拖动 / 双击放大 / 按钮缩放 -->
+  <div class="imgviewer" v-if="viewer.open" @click="ivOverlayClick">
+    <div class="iv-hd">
+      <div class="iv-tt">{{ viewer.alt }}</div>
+      <div class="iv-acts" @click.stop>
+        <button class="iv-btn" @click="ivZoom(1/1.4)" aria-label="缩小">−</button>
+        <span class="iv-pct">{{ Math.round(viewer.scale * 100) }}%</span>
+        <button class="iv-btn" @click="ivZoom(1.4)" aria-label="放大">＋</button>
+        <button class="iv-btn" @click="ivReset">重置</button>
+        <button class="iv-btn iv-close" @click="closeImgViewer" aria-label="关闭">✕</button>
+      </div>
+    </div>
+    <div class="iv-stage" ref="viewerStage"
+         @touchstart="ivTouchStart" @touchmove.prevent="ivTouchMove" @touchend="ivTouchEnd" @touchcancel="ivTouchEnd"
+         @mousedown.prevent="ivMouseDown" @mousemove.prevent="ivMouseMove" @mouseup="ivMouseUp" @mouseleave="ivMouseUp"
+         @wheel.prevent="ivWheel" @dblclick="ivToggleZoom">
+      <img ref="viewerImg" class="iv-img" :src="viewer.src" :alt="viewer.alt"
+           :style="{ transform: 'translate(' + viewer.x + 'px,' + viewer.y + 'px) scale(' + viewer.scale + ')',
+                     transition: ivDragging ? 'none' : 'transform .16s ease-out' }"
+           draggable="false">
+    </div>
+    <div class="iv-hint">点击任意位置关闭 · 双指缩放 · 单指拖动 · 双击放大</div>
+  </div>
+
+  <!-- 自定义复制格式弹窗（与电脑端模板引擎同源；支持换行/Tab 行分隔、分隔符、风格开关、预设管理） -->
+  <div class="mask" v-if="copyDlg.visible" @click="copyDlg.visible=false"></div>
+  <div class="sheet copydlg" v-if="copyDlg.visible">
+    <div class="hd"><div class="t">自定义复制格式</div><button class="x" @click="copyDlg.visible=false">✕</button></div>
+    <div class="cd-sect">
+      <div class="cd-lb">常用格式 <button class="cd-link" v-if="copyHiddenBuiltIn.length" @click="ffRestoreBuiltInPresets">恢复内置预设</button></div>
+      <div class="cd-presets"><span class="cd-pill" v-for="p in ffCopyDlgPresetList" :key="p.id" :data-id="p.id" @click="ffCopyDlgLoad(p)">{{ p.name }}<b @click.stop="ffCopyDlgRemovePreset(p)">×</b></span></div>
+    </div>
+    <div class="cd-sect">
+      <div class="cd-lb">字段胶囊（点添加；× 删除，← → 调序）</div>
+      <div class="cd-tokens"><span class="cd-tok" v-for="(t,i) in copyDlg.tokens" :key="i">{{ ffCopyFieldLabel(t) }}<a @click.stop="ffCopyDlgMove(i,-1)">←</a><a @click.stop="ffCopyDlgMove(i,1)">→</a><b @click.stop="ffCopyDlgRemove(i)">×</b></span></div>
+      <div class="cd-adds" style="margin-top:6px;"><button class="cd-add" v-for="f in ffCopyFieldDefs" :key="f.id" @click="ffCopyDlgAdd(f.id)">＋ {{ f.label }}</button></div>
+    </div>
+    <div class="cd-row">
+      <label>分隔符 <input type="text" v-model="copyDlg.sep" maxlength="4" style="width:56px;"></label>
+      <label>多行 <select v-model="copyDlg.rowSep"><option value="n">换行</option><option value="t">Tab（贴 Excel）</option></select></label>
+      <label><input type="checkbox" v-model="copyDlg.capUpper"> 容值大写</label>
+      <label><input type="checkbox" v-model="copyDlg.sizeSmd"> SMD 前缀</label>
+    </div>
+    <div class="cd-sect">
+      <div class="cd-lb">格式名称</div>
+      <input type="text" class="cd-name" v-model="copyDlg.name" placeholder="我的格式">
+    </div>
+    <div class="cd-sect">
+      <div class="cd-lb">预览（勾选行前 2 行）</div>
+      <pre class="cd-pre">{{ ffCopyDlgPreview || '（勾选行后显示预览）' }}</pre>
+    </div>
+    <div class="cd-btns">
+      <button class="cd-sec" @click="ffSaveCopyPreset">存为预设</button>
+      <button class="cd-pri" @click="ffDlgCopy">复制</button>
+    </div>
   </div>
 </div>
 

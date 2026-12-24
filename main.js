@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu, net, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, net, shell, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const XLSX = require('xlsx');
@@ -33,10 +33,13 @@ function createWindow() {
     height: 650,
     minWidth: 550,
     minHeight: 500,
+    // 渲染进程降权（2026-12-23 P0-1）：禁 Node 集成 + 上下文隔离 + sandbox，
+    // 仅经 preload.js 白名单桥访问 IPC/剪贴板/外链，核心模块由 core-loader.js 以普通脚本载入
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
-      enableRemoteModule: true
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js')
     },
     icon: path.join(__dirname, 'build/icon.ico')
   });
@@ -396,15 +399,29 @@ function getDataFileCandidates(relativePath) {
 }
 
 function loadJsonData(relativePath, notFoundMsg) {
+  let lastErr = '';
   for (const jsonPath of getDataFileCandidates(relativePath)) {
     if (!fs.existsSync(jsonPath)) continue;
     try {
       return JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
     } catch (err) {
-      return { error: `产品数据解析失败: ${err.message}` };
+      // 用户导入库损坏时继续回落下一候选（内置库），避免一次损坏导致全应用不可用
+      lastErr = `${path.basename(jsonPath)}: ${err.message}`;
     }
   }
-  return { error: notFoundMsg };
+  return { error: notFoundMsg + (lastErr ? `（解析失败：${lastErr}）` : '') };
+}
+
+// 原子替换写入：先写同目录临时文件再 rename，避免断电/中断留下半截产品库
+function writeJsonAtomic(dest, content) {
+  const tmp = `${dest}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    fs.writeFileSync(tmp, content);
+    fs.renameSync(tmp, dest);
+  } catch (err) {
+    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (e) { /* 忽略临时文件清理失败 */ }
+    throw err;
+  }
 }
 
 // 返回应用当前版本号（读取 package.json 的 version，发布新版本后自动跟随）
@@ -477,7 +494,7 @@ ipcMain.handle('import-products', async (event) => {
   try {
     const destDir = path.join(app.getPath('userData'), 'data');
     fs.mkdirSync(destDir, { recursive: true });
-    fs.writeFileSync(path.join(destDir, 'viiyong_products_full.json'), JSON.stringify(raw));
+    writeJsonAtomic(path.join(destDir, 'viiyong_products_full.json'), JSON.stringify(raw));
   } catch (err) {
     return { error: `写入失败: ${err.message}` };
   }
@@ -668,6 +685,26 @@ ipcMain.handle('save-spec-file', async (event, defaultName) => {
 // 无法入库）。详情页每次请求由服务端生成新的当日签名 PDF 链接，本函数抓详情页 HTML
 // 抽出签名链接。非详情页 URL 原样返回。
 
+// 仅官网与签名 PDF 域可经渲染层打开/下载（与 Android MainActivity.isAllowedUrl 同口径）
+const ALLOWED_EXTERNAL_HOSTS = ['viiyong.com', 'www.viiyong.com', 'file.viiyong.com'];
+function isAllowedExternalUrl(raw) {
+  try {
+    const u = new URL(String(raw || ''));
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    const host = u.hostname.toLowerCase();
+    return ALLOWED_EXTERNAL_HOSTS.includes(host) || host.endsWith('.viiyong.com');
+  } catch (e) {
+    return false;
+  }
+}
+
+// 下载文件名消毒：只保留基础名并过滤路径分隔符/控制字符，防路径穿越写入
+function sanitizeSaveName(raw) {
+  const name = path.basename(String(raw || '')).replace(/[\u0000-\u001f\\/:*?"<>|]/g, '_').trim();
+  if (!name || name === '.' || name === '..' || name.length > 200) return null;
+  return name;
+}
+
 // 用 Electron net 抓取页面 HTML（跟随 Chromium 网络栈/系统代理）
 function fetchHtml(url) {
   return new Promise((resolve, reject) => {
@@ -701,22 +738,26 @@ function fetchHtml(url) {
 // 详情页相对路径（如 /product/PR-15197）→ 当日签名的规格书 PDF 完整链接
 // 解析失败时返回 null（调用方决定兜底行为）
 async function resolveSpecPdfUrl(url) {
-  if (!url) return url;
-  // 兼容相对路径与 specFullUrl 补全后的完整 URL 两种形态
+  if (!url) return null;
+  // 兼容相对路径与 specFullUrl 补全后的完整 URL 两种形态；先校验来源域防任意 URL 抓取
   const isDetail = url.startsWith('/product/') || /^https?:\/\/[^/]+\/product\//.test(url);
-  if (!isDetail) return url;
-  const pathPart = url.startsWith('/') ? url : new URL(url).pathname;
-  try {
-    const html = await fetchHtml('https://www.viiyong.com' + pathPart);
-    // 官网详情页规格书统一挂在 /uploads/product-assets/datasheet/ 下，签名参数跟在 .pdf 后
-    const m = html.match(/https?:\/\/[^"'\s\\]+\/datasheet\/[^"'\s\\]+\.pdf(\?[^"'\s\\]*)?/i);
-    if (!m) return null;
-    // HTML 属性里的 & 可能写成 &amp;，还原
-    return m[0].replace(/&amp;/g, '&');
-  } catch (e) {
-    console.error('resolveSpecPdfUrl 失败:', e.message);
-    return null;
+  if (isDetail) {
+    const pathPart = url.startsWith('/') ? url : new URL(url).pathname;
+    if (!/^\/product\/[A-Za-z0-9_-]+$/.test(pathPart)) return null;
+    try {
+      const html = await fetchHtml('https://www.viiyong.com' + pathPart);
+      // 官网详情页规格书统一挂在 /uploads/product-assets/datasheet/ 下，签名参数跟在 .pdf 后
+      const m = html.match(/https?:\/\/[^"'\s\\]+\/datasheet\/[^"'\s\\]+\.pdf(\?[^"'\s\\]*)?/i);
+      if (!m) return null;
+      // HTML 属性里的 & 可能写成 &amp;，还原；抽取出的 URL 同样必须过白名单
+      const signed = m[0].replace(/&amp;/g, '&');
+      return isAllowedExternalUrl(signed) ? signed : null;
+    } catch (e) {
+      console.error('resolveSpecPdfUrl 失败:', e.message);
+      return null;
+    }
   }
+  return isAllowedExternalUrl(url) ? url : null;
 }
 
 ipcMain.handle('resolve-spec-url', async (event, url) => {
@@ -766,19 +807,30 @@ ipcMain.handle('download-specs', async (event, { dir, tasks, writeList, dupProdu
     if (!dir || !Array.isArray(tasks) || tasks.length === 0) {
       return { error: '下载参数无效' };
     }
-    fs.mkdirSync(dir, { recursive: true });
+    const baseDir = path.resolve(dir);
+    fs.mkdirSync(baseDir, { recursive: true });
 
     const results = [];
     for (let i = 0; i < tasks.length; i++) {
       const t = tasks[i];
-      event.sender.send('spec-dl-progress', { done: i, total: tasks.length, name: t.saveName });
-      const dest = path.join(dir, t.saveName);
+      const safeName = sanitizeSaveName(t && t.saveName);
+      if (!safeName) {
+        results.push({ productName: t && t.productName, origName: t && t.origName, saveName: t && t.saveName, ok: false, reason: '文件名非法，已拒绝写入' });
+        continue;
+      }
+      const dest = path.resolve(baseDir, safeName);
+      // 二次校验：确保最终路径严格位于目标目录内（防 ../ 与绝对路径逃逸）
+      if (!dest.startsWith(baseDir + path.sep)) {
+        results.push({ productName: t.productName, origName: t.origName, saveName: t.saveName, ok: false, reason: '下载路径越界，已拒绝写入' });
+        continue;
+      }
+      event.sender.send('spec-dl-progress', { done: i, total: tasks.length, name: safeName });
       try {
         // 官网改版后库存的是详情页路径，下载前先换成当日签名 PDF 链接
         const realUrl = await resolveSpecPdfUrl(t.url);
-        if (!realUrl) throw new Error('无法获取规格书签名链接（详情页解析失败）');
+        if (!realUrl || !isAllowedExternalUrl(realUrl)) throw new Error('规格书链接不在官网白名单内或详情页解析失败');
         await downloadFile(realUrl, dest);
-        results.push({ productName: t.productName, origName: t.origName, saveName: t.saveName, ok: true });
+        results.push({ productName: t.productName, origName: t.origName, saveName: safeName, ok: true });
       } catch (err) {
         // 失败时删掉可能残留的半截文件
         try { if (fs.existsSync(dest)) fs.unlinkSync(dest); } catch (e) { /* 忽略清理失败 */ }
@@ -830,4 +882,26 @@ ipcMain.handle('get-pin-status', async (event) => {
     return { pinned: mainWindow.isAlwaysOnTop() };
   }
   return { pinned: false };
+});
+
+// ========== 渲染层最小权限桥对应的安全 IPC（2026-12-23 P0-1） ==========
+ipcMain.handle('open-external', async (event, url) => {
+  if (!isAllowedExternalUrl(url)) return { ok: false, error: '外链域名不在白名单内' };
+  try {
+    await shell.openExternal(url);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('show-item', async (event, target) => {
+  if (typeof target !== 'string' || !target.trim() || target.length > 4096 || target.includes('\0')) return { ok: false };
+  shell.showItemInFolder(target);
+  return { ok: true };
+});
+
+ipcMain.handle('clipboard-write', async (event, text) => {
+  clipboard.writeText(String(text == null ? '' : text));
+  return { ok: true };
 });

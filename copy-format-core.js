@@ -29,9 +29,26 @@
     { id: 'modelInput', name: '型号/输入型号', sep: '/', capUpper: false, sizeSmd: false, tokens: ['model', 'input'], example: 'T225K0402X5R100NCT/输入的原型号' }
   ];
 
-  // 补全规格书 URL（FileUrl 是相对路径，补 viiyong.com 域名）
+  // 规格书外链白名单（与桌面 main.js isAllowedExternalUrl / Android isAllowedUrl 同口径）
+  function isAllowedSpecUrl(url) {
+    try {
+      const u = new URL(String(url || ''));
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+      const host = u.hostname.toLowerCase();
+      return host === 'viiyong.com' || host === 'www.viiyong.com' || host.endsWith('.viiyong.com');
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // 补全规格书 URL（FileUrl 是站内相对路径，补 viiyong.com 域名）；非官网链接返回空串
   function specFullUrl(url) {
-    return url.startsWith('http') ? url : 'https://www.viiyong.com' + url;
+    const s = String(url || '');
+    if (isAllowedSpecUrl(s)) return s;
+    if (/^\/(?!\/)/.test(s) && !s.includes('..') && !/[\u0000-\u001f]/.test(s)) {
+      return 'https://www.viiyong.com' + s;
+    }
+    return '';
   }
 
   // 单字段取值（r=结果行，cfg=格式配置）。空值一律返回 ''，由模板填充时自动省略
@@ -109,7 +126,7 @@
   }
 
   const api = {
-    COPY_FIELD_DEFS, COPY_BUILT_IN_PRESETS, specFullUrl,
+    COPY_FIELD_DEFS, COPY_BUILT_IN_PRESETS, specFullUrl, isAllowedSpecUrl,
     getCopyFieldVal, fillCopyTemplate, findCopyPreset, copyRowsText,
     loadCopyCfg, saveCopyCfg
   };

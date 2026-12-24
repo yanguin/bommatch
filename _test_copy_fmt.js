@@ -80,8 +80,8 @@ const specCases = [
     expect: 'T225K0402X5R100NCT/https://www.viiyong.com' + SPEC_REL },
   { name: '多份规格书按分隔符连接',
     cfg: specPresets[1],
-    row: { specs: [{ FileUrl: SPEC_REL }, { FileUrl: 'https://cdn.example.com/other.pdf' }] },
-    expect: 'https://www.viiyong.com' + SPEC_REL + ',https://cdn.example.com/other.pdf' },
+    row: { specs: [{ FileUrl: SPEC_REL }, { FileUrl: 'https://file.viiyong.com/uploads/other.pdf' }] },
+    expect: 'https://www.viiyong.com' + SPEC_REL + ',https://file.viiyong.com/uploads/other.pdf' },
   { name: '无规格书：字段整段省略',
     cfg: specPresets[0],
     row: { productName: 'T225K0402X5R100NCT', specs: [] },
@@ -110,9 +110,15 @@ check(r3.text === '暂无匹配' && r3.unmatched === 1, '[多行] 暂无匹配�
 const rendererSrc = fs.readFileSync(path.join(__dirname, 'renderer.js'), 'utf8');
 const appSrc = fs.readFileSync(path.join(__dirname, 'mobile', 'app.js'), 'utf8');
 const htmlSrc = fs.readFileSync(path.join(__dirname, 'mobile', 'index.html'), 'utf8');
-check(rendererSrc.includes("require('./copy-format-core.js')") && rendererSrc.includes('copyFormatCore.fillCopyTemplate') && rendererSrc.includes('copyFormatCore.copyRowsText'), '[接线] renderer.js 委托共享核心');
+const loaderSrc = fs.readFileSync(path.join(__dirname, 'core-loader.js'), 'utf8');
+check(rendererSrc.includes('const copyFormatCore = window.CFC;') && rendererSrc.includes('copyFormatCore.fillCopyTemplate') && rendererSrc.includes('copyFormatCore.copyRowsText') && loaderSrc.includes("['copy-format-core.js', 'CFC']"), '[接线] renderer.js 经 core-loader.js 委托共享核心');
 check(appSrc.includes('window.CFC.copyRowsText') && appSrc.includes('window.CFC.COPY_BUILT_IN_PRESETS'), '[接线] mobile/app.js 委托共享核心');
 check(htmlSrc.includes('<script src="../copy-format-core.js"></script>'), '[接线] mobile/index.html 直引共享核心');
+check(appSrc.includes('ffOpenCopyDlg') && appSrc.includes('ffDlgCopy') && appSrc.includes('ffCopySelectedModels') &&
+      appSrc.includes('window.CFC.copyRowsText(cfg, rows)') && appSrc.includes('window.CFC.fillCopyTemplate(this.copyDlg, r)'),
+      '[接线] 移动端自定义格式弹窗与复制产品型号委托共享核心');
+check(htmlSrc.includes('ffCopyDlgBtn') && htmlSrc.includes('class="sheet copydlg"') && htmlSrc.includes('ffCopySelectedModels'),
+      '[接线] 移动端自定义格式弹窗与复制产品型号入口已挂载');
 
 console.log(`\n共 ${pass + fail} 条：PASS ${pass} / FAIL ${fail}`);
 process.exit(fail > 0 ? 1 : 0);
