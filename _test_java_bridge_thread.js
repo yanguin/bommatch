@@ -75,5 +75,12 @@ if (fs.existsSync(path.join(CLASSES, 'com/viiyong/bommatch/MainActivity.class'))
   check(false, '[字节码] 未找到编译产物，请先 gradle assembleDebug');
 }
 
+check(/private static Uri parentDocFromTree\(Uri tree\)/.test(src) &&
+      /DocumentsContract\.getTreeDocumentId\(tree\)/.test(src) &&
+      /DocumentsContract\.buildDocumentUriUsingTree\(tree, treeId\)/.test(src),
+      '[源码] SAF tree URI 经 getTreeDocumentId + buildDocumentUriUsingTree 转 document URI');
+check(/createDocument\(getContentResolver\(\), parentDocFromTree\(picked\)/.test(src),
+      '[源码] 多份保存传入父目录 document URI 而非 tree URI');
+
 console.log(`验证：${pass} PASS / ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

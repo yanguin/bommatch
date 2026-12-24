@@ -309,7 +309,7 @@ public class MainActivity extends Activity {
                 if (bytes.length == 0) throw new Exception("规格书内容为空");
                 notifySpecProgress(i, n, pct(i, n, 99), name, "写入文件");
                 Uri dest = (n == 1) ? picked
-                        : DocumentsContract.createDocument(getContentResolver(), picked, mimeForName(name), name);
+                        : DocumentsContract.createDocument(getContentResolver(), parentDocFromTree(picked), mimeForName(name), name);
                 if (dest == null) throw new Exception("目标文件创建失败");
                 try (OutputStream os = getContentResolver().openOutputStream(dest)) {
                     if (os == null) throw new Exception("目标文件不可写");
@@ -325,6 +325,19 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) { }
         }
         notifySpecSave(results, "");
+    }
+
+    /**
+     * ACTION_OPEN_DOCUMENT_TREE 返回 .../tree/<id>，而 DocumentsContract.createDocument
+     * 要求父目录的 .../document/<id>；直接传 tree URI 会报 Invalid URI。
+     */
+    private static Uri parentDocFromTree(Uri tree) {
+        try {
+            String treeId = DocumentsContract.getTreeDocumentId(tree);
+            return DocumentsContract.buildDocumentUriUsingTree(tree, treeId);
+        } catch (Exception e) {
+            return tree; // 已是 document URI（或非常规 provider）时原样回退
+        }
     }
 
     private static int pct(int done, int total, int innerPct) {

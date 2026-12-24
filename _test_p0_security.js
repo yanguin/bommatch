@@ -103,7 +103,7 @@ check(javaSrc.includes('MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024') &&
 check(javaSrc.includes('private static String sanitizeFileName(') &&
       (javaSrc.match(/sanitizeFileName\(/g) || []).length >= 4 &&
       javaSrc.includes('private static String mimeForName(') &&
-      javaSrc.includes('DocumentsContract.createDocument(getContentResolver(), picked, mimeForName(name), name)') &&
+      javaSrc.includes('DocumentsContract.createDocument(getContentResolver(), parentDocFromTree(picked), mimeForName(name), name)') &&
       javaSrc.includes('cv.put(MediaStore.Downloads.MIME_TYPE, mimeForName(safe))'),
       '[Android] 文件名消毒 + 按扩展名 MIME（不再写死 pdf）');
 check(javaSrc.includes('public void pickSpecSave(String tasksJson)') && javaSrc.includes('public String saveFile(String name, String base64)'),
