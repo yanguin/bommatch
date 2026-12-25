@@ -1,7 +1,7 @@
 // 单测：filter-products-multi 筛选逻辑（2026-12-21 逻辑搬移至 filter-core.js 后改为直测共享模块）
 // 保留原全部断言；另断言 main.js 真实接线（IPC handler 委托 filter-core），防壳漂移
 const fs = require('fs');
-const { filterProductsMulti, normalizeModelInput, cleanFeatures, columnValues, applyColFilters } = require('./filter-core.js');
+const { filterProductsMulti, filterProducts, normalizeModelInput, aggressiveNormalize, cleanFeatures, columnValues, applyColFilters } = require('./filter-core.js');
 
 // 接线断言：main.js 必须真实 require filter-core 并注册两个 filter IPC handler
 const src = fs.readFileSync('C:/Users/yangu/Desktop/viiyong/bommatch/main.js', 'utf8');
@@ -19,7 +19,11 @@ const products = {
     { productName: 'B106K0603X7R100N2P', features: '', size: '0603/1608M', tempCharacteristics: 'X7R', capacity: '10pF', capacityDeviation: '±10%', voltage: '50', specs: [] },
     { productName: 'V106K0805X5R100N2P', features: '', size: '0805/2012M', tempCharacteristics: 'X5R', capacity: '10pF', capacityDeviation: '±20%', voltage: '16', specs: [] },
     { productName: 'A106K0402X7R100N2P', features: '', size: '0402/1005M', tempCharacteristics: 'X7R', capacity: '10pF', capacityDeviation: '±10%', voltage: '100', specs: [] },
-    { productName: 'T100F0402C0G250NBT', features: '', size: '0402/1005M', tempCharacteristics: 'C0G', capacity: '10pF', capacityDeviation: '±5%', voltage: '25', specs: [] }
+    { productName: 'T100F0402C0G250NBT', features: '', size: '0402/1005M', tempCharacteristics: 'C0G', capacity: '10pF', capacityDeviation: '±5%', voltage: '25', specs: [] },
+    { productName: 'T225K0805X7R160N2P', features: '', size: '0805/2012M', tempCharacteristics: 'X7R', capacity: '2.2uF', capacityDeviation: '±10%', voltage: '16', specs: [] },
+    { productName: 'T475K0805X7R160N2P', features: '', size: '0805/2012M', tempCharacteristics: 'X7R', capacity: '4.7uF', capacityDeviation: '±10%', voltage: '16', specs: [] },
+    { productName: 'T225K0603X5R160N2P', features: '', size: '0603/1608M', tempCharacteristics: 'X5R', capacity: '2.2uF', capacityDeviation: '±10%', voltage: '16', specs: [] },
+    { productName: 'B475K0805X7R160NHR', features: '', size: '0805/2012M', tempCharacteristics: 'X7R', capacity: '4.7uF', capacityDeviation: '±10%', voltage: '16', specs: [] }
   ]
 };
 
@@ -41,13 +45,20 @@ function check(name, cond) {
   r = await fn(event, { products, names: ['V106'] });
   check('模糊命中', r.data.length === 1 && r.data[0].productName === 'V106K0805X5R100N2P');
 
-  // 2b. 字母 O 一律转 0 + NP0/NPO→C0G 输入归一（2026-12-02 皇上钦定）：精准与模糊路径均生效
+  // 2b. 输入归一（2026-12-02 钦定 O→0；2026-12-25 两轮收窄：O 两侧均为数字/串边界才转 0，保三星电压码 O）+ NP0/NPO→C0G
   check('归一: COG→C0G', normalizeModelInput('xCOGy') === 'xC0Gy');
   check('归一: 小写 cog→C0G', normalizeModelInput('xcog').toUpperCase() === 'XC0G');
   check('归一: NPO(字母O)→C0G', normalizeModelInput('xNPOy') === 'xC0Gy');
   check('归一: NP0(数字0)→C0G', normalizeModelInput('xNP0y') === 'xC0Gy');
   check('归一: 小写 npo→C0G', normalizeModelInput('xnpo').toUpperCase() === 'XC0G');
-  check('归一: 任意位置 O→0', normalizeModelInput('x1O2o3') === 'x10203');
+  check('归一: 数字相邻 O→0', normalizeModelInput('x1O2o3') === 'x10203');
+  check('归一: 尺寸码笔误 O402→0402', normalizeModelInput('O4O2') === '0402');
+  check('归一: 三星电压码 O 保留', normalizeModelInput('CL21B225KOFVPNE') === 'CL21B225KOFVPNE');
+  check('归一: 三星电压码 Q 后 O 保留', normalizeModelInput('CL21B475KOQVPNE') === 'CL21B475KOQVPNE');
+  check('归一: 三星电压码 O 后接厚度数字 8 仍保留', normalizeModelInput('CL10A225KO8NNNC') === 'CL10A225KO8NNNC');
+  // 激进归一（双变体兜底，2026-12-25）：微容输入 O 全转 0；他牌型号由保守变体承担
+  check('激进归一: 微容尺寸码笔误 KO805→K0805', aggressiveNormalize('B475KO805X7R160NHR') === 'B475K0805X7R160NHR');
+  check('激进归一: 三星电压码会被毁（由保守变体承担，互不干扰）', aggressiveNormalize('CL21B225KOFVPNE') === 'CL21B225K0FVPNE');
   check('归一: 已正确的 C0G 不变', normalizeModelInput('xC0Gy') === 'xC0Gy');
   // 端到端：精准路径（仅本型号）
   r = await fn(event, { products, names: ['T100F0402COG250NBT'], exactOnly: true });
@@ -60,6 +71,22 @@ function check(name, cond) {
   check('归一后命中 NPO 误输', r.data.length === 1 && r.data[0].productName === 'T100F0402C0G250NBT');
   r = await fn(event, { products, names: ['T100F0402NP0250NBT'] });
   check('归一后命中 NP0 标准写法', r.data.length === 1 && r.data[0].productName === 'T100F0402C0G250NBT');
+  // 端到端：三星型号（电压码 O）经规格回落命中（2026-12-25 修复回归，实 bug：CL21B225KOFVPNE）
+  r = await fn(event, { products, names: ['CL21B225KOFVPNE'] });
+  check('三星型号规格回落命中（电压码 O 不被毁）', r.data.length === 1 && r.data[0].productName === 'T225K0805X7R160N2P' && r.data[0].unmatched !== true);
+  r = await fn(event, { products, names: ['CL21B475KOQVPNE'] });
+  check('三星 475 型号规格回落命中', r.data.length === 2 && r.data.some(x => x.productName === 'T475K0805X7R160N2P') && r.data.every(x => x.unmatched !== true));
+  // 端到端：三星电压码 O 后接厚度数字（CL10A225KO8NNNC，2026-12-25 第二轮收窄回归）
+  r = await fn(event, { products, names: ['CL10A225KO8NNNC'] });
+  check('三星 KO8 型号规格回落命中', r.data.length === 1 && r.data[0].productName === 'T225K0603X5R160N2P' && r.data[0].unmatched !== true);
+  // 端到端：微容尺寸码笔误双变体命中（B475KO805X7R160NHR → 激进变体精确命中 B 系列，2026-12-25 皇上实测问例）
+  r = await fn(event, { products, names: ['B475KO805X7R160NHR'] });
+  check('微容笔误型号激进变体精确命中（普通模式）', r.data.length === 1 && r.data[0].productName === 'B475K0805X7R160NHR' && r.data[0].unmatched !== true);
+  r = await fn(event, { products, names: ['B475KO805X7R160NHR'] , exactOnly: true });
+  check('微容笔误型号激进变体精确命中（仅本型号模式）', r.data.length === 1 && r.data[0].productName === 'B475K0805X7R160NHR' && r.data[0].unmatched !== true);
+  // 端到端：单型号精准查询（filterProducts productNameOnly）双变体
+  r = filterProducts(products, { productName: 'B475KO805X7R160NHR' }, { productNameOnly: true });
+  check('单型号精准查询双变体命中', !r.error && r.data.length === 1 && r.data[0].productName === 'B475K0805X7R160NHR');
 
   // 3. 未匹配计数 + 占位行（未匹配输入在表格中可见）
   r = await fn(event, { products, names: ['T106K1206X7T100N2P', 'ZZZZZZ'] });
@@ -179,6 +206,20 @@ function check(name, cond) {
     applyColFilters(featRows, { features: ['AEC-Q200、RoHS、REACH'] }, [featCol]).length === 2);
   check('特点同列多组合 OR（两组齐全 → 3 行）',
     applyColFilters(featRows, { features: ['AEC-Q200、RoHS、REACH', 'AEC-Q200、弯曲裂纹、软端子、RoHS、REACH'] }, [featCol]).length === 3);
+
+  // 18. P2-8 索引等价性：容量 ±0.001pF 边界桶与模糊首个命中顺序
+  const edgeLib = {
+    list: [
+      { productName: 'A104K0402X7R500N2P', features: '', size: '0402/1005M', tempCharacteristics: 'X7R', capacity: '100pF', capacityDeviation: '±10%', voltage: '50', specs: [] },
+      { productName: 'B104K0402X7R500N2P', features: '', size: '0402/1005M', tempCharacteristics: 'X7R', capacity: '100.0005pF', capacityDeviation: '±10%', voltage: '50', specs: [] },
+      { productName: 'V104K0402X7R500N2P', features: '', size: '0402/1005M', tempCharacteristics: 'X7R', capacity: '100.002pF', capacityDeviation: '±10%', voltage: '50', specs: [] }
+    ]
+  };
+  r = await fn(event, { products: edgeLib, names: ['CCAP,100pF,±10%,50V,X7R,SMD0402'] });
+  check('容量 ±0.001pF 桶边界（含 100.0005、排除 100.002，保持列表顺序）',
+    r.data.length === 2 && r.data[0].productName === 'A104K0402X7R500N2P' && r.data[1].productName === 'B104K0402X7R500N2P');
+  r = await fn(event, { products: edgeLib, names: ['104K0402X7R'] });
+  check('2-gram 模糊路径首个命中保持列表顺序', r.data.length === 1 && r.data[0].productName === 'A104K0402X7R500N2P');
 
   console.log(`\n结果: ${pass} pass / ${fail} fail`);
   process.exit(fail > 0 ? 1 : 0);

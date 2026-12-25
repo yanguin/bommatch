@@ -15,13 +15,32 @@
   }
 
   // ===== 原 main.js L581-585：输入归一 =====
-  // 产品型号（productName/temperatureCharacteristics/capacityDeviation/voltage）字母 O 数为 0——带 O 的输入本来就永远
-  // 匹配不上，转 0 纯增益零误伤；features 字段虽有 O 但全是 HTML 残渣（rgba 色码），不参与匹配。NP0 单独归到 C0G：
-  // NP0≡C0G 但库中型号名全写 C0G（0 条 NP0），不归则正确输入也查不到。
+  // 旧注（针对微容自家型号 A/T/B/V 开头）称库型号无字母 O、全局 O→0 零误伤——但对多型号 tab
+  // 输入他牌型号不成立（2026-12-25 实 bug 两例）：
+  //   CL21B225KOFVPNE —— 电压码 O(=16V) 两侧皆字母，全局替换毁掉；
+  //   CL10A225KO8NNNC —— 电压码 O 后紧跟厚度码数字 8，「仅数字相邻」规则仍毁掉。
+  // 2026-12-25 修订（两轮收窄后定稿）：① 介质码 COG/NPO/NP0 → C0G；
+  // ② O 两侧均为「数字或串边界」才转 0（尺寸码笔误 O402/040O、容量笔误 1O0/10O），
+  //   任一侧是字母则保留——字母邻居的 O 必是型号语义位（电压码/介质码），不是数字笔误。
   function normalizeModelInput(s) {
-    return typeof s === 'string'
-      ? s.replace(/O/gi, '0').replace(/NP0/gi, 'C0G')
-      : s;
+    if (typeof s !== 'string') return s;
+    return s
+      .replace(/COG|NPO|NP0/gi, 'C0G')
+      .replace(/(?<![^0-9])O(?![^0-9])/gi, '0');
+  }
+
+  // 激进归一（2026-12-25 双变体架构）：介质码归一后其余 O 一律转 0。
+  // 用途：仅作为「匹配兜底变体」，不用于展示/存储。安全性依据（实测锚定）：
+  //   ① 库内 22471 条型号名 0 条含字母 O——微容输入里任何 O 必为笔误，全转零误伤；
+  //   ② 他牌型号（CL/GRM/CC…）不在库内，激进变体精确/模糊必不命中，与保守变体互不干扰；
+  //   ③ 三星电压码 O（KOF/KO8 等）被激进变体毁掉后同样无法命中——故规格回落只用保守变体。
+  // 与保守归一的分工：字母+O+数字形态（微容 KO805 尺寸码笔误 vs 三星 KO8 电压码）局部不可区分，
+  // 猜单边规则两头亏，双变体各取所需——保守变体保他牌解析，激进变体兜微容笔误。
+  function aggressiveNormalize(s) {
+    if (typeof s !== 'string') return s;
+    return s
+      .replace(/COG|NPO|NP0/gi, 'C0G')
+      .replace(/O/gi, '0');
   }
 
   // ===== 原 main.js L588-600：features 字段 HTML 清洗，提取纯文本顿号分隔 =====
@@ -40,9 +59,20 @@
   }
 
   // ===== 原 renderer.js parseAndFill L1646-1672：三级回落解析 =====
-  // 微容产品型号（A/T/B/V 开头）→ 他牌 MLCC 型号 → 宽松规格描述；全部失败返回 null
+  // 微容产品型号（A/T/B/V 开头）→ 他牌 MLCC 型号 → 宽松规格描述；全部失败返回 null。
+  // 2026-12-25：全失败时用激进归一（O→0）重试一轮——微容型号尺寸码笔误（B475KO805…）
+  // 会让 isProductName 正则与三级解析全哑，激进变体还原后即可正常解析。
   function parseModelText(text) {
     if (!text || String(text).trim() === '') return null;
+    const trimmedText = String(text).trim().toUpperCase();
+    const direct = parseModelTextOnce(text);
+    if (direct) return direct;
+    const agg = aggressiveNormalize(trimmedText);
+    if (agg !== trimmedText) return parseModelTextOnce(agg);
+    return null;
+  }
+
+  function parseModelTextOnce(text) {
     const trimmedText = String(text).trim().toUpperCase();
     const isProductName = /^[ATBV][\dR]{3}[A-Z]\d{4}/.test(trimmedText);
     const MC = getMC();
@@ -153,10 +183,18 @@
       const onProgress = opts.onProgress || null;
       const maxResults = opts.maxResults || 2000;
       const productNameOnly = !!opts.productNameOnly;
-      // 输入型号归一：COG（字母O）→ C0G（数字0），精准查询与正常筛选共用
+      // 输入型号归一：介质码误输 + 数字相邻 O 笔误（详见 normalizeModelInput 注），精准查询与正常筛选共用。
+      // 2026-12-25 双变体：微容型号尺寸码笔误（B475KO805…）保守归一不转（O 前是字母），
+      // 追加激进归一变体（aggressiveNormalize，O 全转 0）兜底——库型号名无字母 O，激进变体零误伤。
       filterForm = filterForm || {};
+      let productNameVariants = null;
       if (filterForm.productName) {
-        filterForm.productName = normalizeModelInput(filterForm.productName);
+        const cons = normalizeModelInput(filterForm.productName);
+        filterForm.productName = cons;
+        const agg = aggressiveNormalize(cons);
+        productNameVariants = agg !== cons
+          ? [cons.toLowerCase(), agg.toLowerCase()]
+          : [cons.toLowerCase()];
       }
       const list = (products && products.list) || [];
 
@@ -166,13 +204,12 @@
           return { error: '请输入产品型号' };
         }
         const result = [];
-        const productNameLower = filterForm.productName.toLowerCase();
         for (const item of list) {
           if (result.length >= maxResults) {
             if (onProgress) onProgress('已达到最大显示数量 ' + maxResults + '，请添加更多筛选条件');
             break;
           }
-          if (item.productName && item.productName.toLowerCase().includes(productNameLower)) {
+          if (item.productName && productNameVariants.some(v => item.productName.toLowerCase().includes(v))) {
             result.push({
               productName: item.productName || '',
               series: item.productName ? item.productName[0].toUpperCase() : '',
@@ -214,6 +251,8 @@
 
       // 预处理筛选条件，提高性能
       const productNameLower = filterForm.productName ? filterForm.productName.toLowerCase() : null;
+      // 双变体（2026-12-25）：型号条件同时匹配保守/激进归一形态（见上方 productNameVariants 注）
+      const productNameMatch = (item) => productNameVariants.some(v => (item.productName || '').toLowerCase().includes(v));
       const selectedSeries = filterForm.series || [];
       const selectedSizes = filterForm.sizes || [];
       const selectedTemps = filterForm.temps || [];
@@ -273,7 +312,7 @@
 
         // 产品型号过滤
         if (productNameLower) {
-          if (!item.productName || !item.productName.toLowerCase().includes(productNameLower)) {
+          if (!item.productName || !productNameMatch(item)) {
             continue;
           }
         }
@@ -392,7 +431,7 @@
       if (!Array.isArray(names) || names.length === 0) {
         return { error: '请输入产品型号' };
       }
-      // 元素校验：剔除非字符串与超长项（单条 > 100 字符）；同时做 COG→C0G 输入归一（精准/模糊/规格匹配共用）
+      // 元素校验：剔除非字符串与超长项（单条 > 100 字符）；同时做输入归一（详见 normalizeModelInput 注，精准/模糊/规格匹配共用）
       const validNames = [];
       for (const n of names) {
         if (typeof n === 'string' && n.trim() && n.length <= 100) {
@@ -421,12 +460,91 @@
         ? products.list.filter(item => item.productName && seriesSet.has(item.productName[0].toUpperCase()))
         : products.list;
 
-      // 一次遍历建索引：productName(大写) → item，O(M)
+      // 一次遍历预处理：upperName / capacityPf 与规格字段，并按容量建桶索引（P2-8）
+      // 后续每条输入只查索引或桶，不再重复 split/regex/parseFloat 全表扫描
       const indexMap = new Map();
-      for (const item of list) {
-        if (item.productName && !indexMap.has(item.productName.toUpperCase())) {
-          indexMap.set(item.productName.toUpperCase(), item);
+      const entries = [];
+      const capBuckets = new Map();
+      const capKeys = [];
+      for (let idx = 0; idx < list.length; idx++) {
+        const item = list[idx];
+        const upperName = item.productName ? item.productName.toUpperCase() : '';
+        const capM = (item.capacity || '').match(/^([0-9.]+)\s*(pF|nF|uF|µF|mF|p|n|u|µ)$/i);
+        let capPf = NaN;
+        if (capM) {
+          capPf = parseFloat(capM[1]);
+          const cu = capM[2].toLowerCase();
+          if (cu === 'nf' || cu === 'n') capPf *= 1e3;
+          else if (cu === 'uf' || cu === 'µf' || cu === 'u' || cu === 'µ') capPf *= 1e6;
+          else if (cu === 'mf') capPf *= 1e9;
         }
+        const e = {
+          idx, item, upperName, capPf,
+          sizeInch: (item.size || '').split('/')[0].trim(),
+          tempUpper: (item.tempCharacteristics || '').toUpperCase(),
+          voltNum: parseFloat(item.voltage),
+          devNorm: (item.capacityDeviation || '').replace(/\s+/g, '').replace(/\+\/-/g, '±')
+        };
+        entries.push(e);
+        if (upperName && !indexMap.has(upperName)) indexMap.set(upperName, item);
+        if (!isNaN(capPf)) {
+          let bucket = capBuckets.get(capPf);
+          if (!bucket) { bucket = []; capBuckets.set(capPf, bucket); capKeys.push(capPf); }
+          bucket.push(e);
+        }
+      }
+      capKeys.sort((a, b) => a - b);
+
+      // 模糊匹配懒建 2-gram 倒排：候选交集按原列表顺序验证，保证「首个命中」逐字节一致
+      let gramIndex = null;
+      function fuzzyHit(nameUpper) {
+        if (nameUpper.length < 2) {
+          for (const e of entries) if (e.upperName.includes(nameUpper)) return e.item;
+          return null;
+        }
+        if (!gramIndex) {
+          gramIndex = new Map();
+          for (const e of entries) {
+            for (let k = 0; k + 2 <= e.upperName.length; k++) {
+              const g = e.upperName.slice(k, k + 2);
+              let arr = gramIndex.get(g);
+              if (!arr) { arr = []; gramIndex.set(g, arr); }
+              arr.push(e);
+            }
+          }
+        }
+        let candidates = null;
+        for (let k = 0; k + 2 <= nameUpper.length; k++) {
+          const arr = gramIndex.get(nameUpper.slice(k, k + 2));
+          if (!arr) return null;
+          if (!candidates || arr.length < candidates.length) candidates = arr;
+        }
+        if (candidates.length > 1 && nameUpper.length > 2) {
+          const sets = [];
+          for (let k = 0; k + 2 <= nameUpper.length; k++) {
+            const arr = gramIndex.get(nameUpper.slice(k, k + 2));
+            if (arr.length !== candidates.length) sets.push(new Set(arr));
+          }
+          if (sets.length) candidates = candidates.filter(e => sets.every(s => s.has(e)));
+        }
+        for (const e of candidates) {
+          if (e.upperName.includes(nameUpper)) return e.item;
+        }
+        return null;
+      }
+
+      // 规格锚定容量 ±0.001pF 桶查找（二分定位区间，候选还原原列表顺序）
+      function capCandidates(targetPf) {
+        const lo = targetPf - 0.001, hi = targetPf + 0.001;
+        let l = 0, r = capKeys.length;
+        while (l < r) { const m = (l + r) >> 1; if (capKeys[m] < lo) l = m + 1; else r = m; }
+        const out = [];
+        for (let i = l; i < capKeys.length && capKeys[i] <= hi; i++) {
+          const b = capBuckets.get(capKeys[i]);
+          for (const e of b) out.push(e);
+        }
+        out.sort((a, b) => a.idx - b.idx);
+        return out;
       }
 
       const result = [];
@@ -439,20 +557,20 @@
       for (let i = 0; i < finalNames.length; i++) {
         const name = finalNames[i];
         const nameUpper = name.toUpperCase();
+        // 双变体（2026-12-25）：保守归一（name）打头，激进归一（O 全转 0）兜底微容尺寸码笔误
+        // （B475KO805X7R160NHR → B475K0805X7R160NHR 精确命中）。激进变体在库内仅可能命中微容型号
+        // （库型号名 0 条含字母 O），对三星等他牌输入必不命中 → 规格回落仍用保守变体，互不干扰。
+        const aggName = aggressiveNormalize(name);
+        const aggUpper = aggName.toUpperCase();
 
         // 先精确匹配（"仅本型号"模式下仅此一步，不做模糊与规格匹配）
         let hit = indexMap.get(nameUpper);
+        if (!hit && aggUpper !== nameUpper) hit = indexMap.get(aggUpper);
 
         // 非"仅本型号"模式：未中再模糊匹配（与单型号 parseAndQuery 的 includes 行为一致）
         if (!exactOnly) {
-          if (!hit) {
-            for (const item of list) {
-              if (item.productName && item.productName.toUpperCase().includes(nameUpper)) {
-                hit = item;
-                break;
-              }
-            }
-          }
+          if (!hit) hit = fuzzyHit(nameUpper);
+          if (!hit && aggUpper !== nameUpper) hit = fuzzyHit(aggUpper);
 
           // 仍未命中时，尝试按规格描述匹配（以容量为锚定字段，避免型号误判）
           // 例：CCAP,560pF,±10%,50V,X7R,SMD0402
@@ -460,34 +578,20 @@
             const spec = parseDescLoose(name);
             if (spec && spec.cap !== null && spec.cap !== undefined) {
               const specHits = [];
-              for (const item of list) {
-                // 尺寸（spec.size 为 inch 码，如 0402；item.size 形如 "0402/1005M"）
-                if (spec.size) {
-                  if ((item.size || '').split('/')[0].trim() !== spec.size) continue;
-                }
+              for (const e of capCandidates(spec.cap)) {
+                const item = e.item;
+                // 尺寸（spec.size 为 inch 码，如 0402；e.sizeInch 为 "0402/1005M" 首段）
+                if (spec.size && e.sizeInch !== spec.size) continue;
                 // 介质（NP0 已归一为 C0G）
-                if (spec.temp) {
-                  if (!(item.tempCharacteristics || '').toUpperCase().includes(spec.temp)) continue;
-                }
-                // 标称容量
-                const capM = (item.capacity || '').match(/^([0-9.]+)\s*(pF|nF|uF|µF|mF|p|n|u|µ)$/i);
-                if (!capM) continue;
-                let itemPf = parseFloat(capM[1]);
-                const cu = capM[2].toLowerCase();
-                if (cu === 'nf' || cu === 'n') itemPf *= 1e3;
-                else if (cu === 'uf' || cu === 'µf' || cu === 'u' || cu === 'µ') itemPf *= 1e6;
-                else if (cu === 'mf') itemPf *= 1e9;
-                if (Math.abs(itemPf - spec.cap) > 0.001) continue;
+                if (spec.temp && !e.tempUpper.includes(spec.temp)) continue;
+                // 容量（桶已按 ±0.001pF 定位，此处 e.capPf 非 NaN）
+                if (Math.abs(e.capPf - spec.cap) > 0.001) continue;
                 // 额定电压
                 if (spec.volt !== null && spec.volt !== undefined) {
-                  const itemVolt = parseFloat(item.voltage);
-                  if (isNaN(itemVolt) || Math.abs(itemVolt - spec.volt) > 0.001) continue;
+                  if (isNaN(e.voltNum) || Math.abs(e.voltNum - spec.volt) > 0.001) continue;
                 }
                 // 容量偏差
-                if (spec.dev) {
-                  const itemDev = (item.capacityDeviation || '').replace(/\s+/g, '').replace(/\+\/-/g, '±');
-                  if (itemDev !== spec.dev) continue;
-                }
+                if (spec.dev && e.devNorm !== spec.dev) continue;
                 specHits.push(item);
               }
 
@@ -639,7 +743,7 @@
       .slice(0, 300);
   }
 
-  const api = { normalizeModelInput, cleanFeatures, parseModelText, backfillFormFromSpec, filterProducts, filterProductsMulti, colValue, colMatch, applyColFilters, columnValues };
+  const api = { normalizeModelInput, aggressiveNormalize, cleanFeatures, parseModelText, backfillFormFromSpec, filterProducts, filterProductsMulti, colValue, colMatch, applyColFilters, columnValues };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.filterCore = api;
 })();
