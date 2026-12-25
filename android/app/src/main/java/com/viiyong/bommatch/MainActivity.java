@@ -136,18 +136,31 @@ public class MainActivity extends Activity {
             @Override
             public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
                 final WebView hit = new WebView(view.getContext());
+                final boolean[] released = {false};
+                final Runnable release = () -> {
+                    if (released[0]) return;
+                    released[0] = true;
+                    try { hit.destroy(); } catch (Exception ignored) { }
+                };
                 hit.setWebViewClient(new WebViewClient() {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
-                        try {
-                            startActivity(new Intent(Intent.ACTION_VIEW, req.getUrl()));
-                        } catch (Exception ignored) { }
+                        Uri u = req.getUrl();
+                        // P2-12：临时 WebView 用毕即销毁，外链同样受白名单约束
+                        if (u != null && isAllowedUrl(u.toString())) {
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW, u));
+                            } catch (Exception ignored) { }
+                        }
+                        v.post(release);
                         return true;
                     }
                 });
                 WebView.WebViewTransport t = (WebView.WebViewTransport) resultMsg.obj;
                 t.setWebView(hit);
                 resultMsg.sendToTarget();
+                // 兜底：目标 URL 未触发加载时也要释放临时 WebView
+                hit.postDelayed(release, 10000);
                 return true;
             }
         });

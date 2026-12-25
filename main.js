@@ -799,6 +799,13 @@ function downloadFile(url, dest) {
   });
 }
 
+// P2-12：单任务总超时包装（覆盖详情页解析 + PDF 下载两段，超时不中断后续任务）
+function withTaskTimeout(promise, ms, msg) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(msg)), ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 // 批量下载规格书
 // tasks: [{ url, productName, origName, saveName }]，全部落到 dir（不存在则创建）
 // writeList 为 true 时在 dir 下生成「下载清单.md」（原名 → 新名映射 + 成功/失败清单）
@@ -811,7 +818,10 @@ ipcMain.handle('download-specs', async (event, { dir, tasks, writeList, dupProdu
     fs.mkdirSync(baseDir, { recursive: true });
 
     const results = [];
+    const TASK_TIMEOUT_MS = 60000;
     for (let i = 0; i < tasks.length; i++) {
+      // 发送方已销毁则收针，不再继续下载或向失效窗口发包
+      if (event.sender.isDestroyed()) break;
       const t = tasks[i];
       const safeName = sanitizeSaveName(t && t.saveName);
       if (!safeName) {
@@ -824,12 +834,12 @@ ipcMain.handle('download-specs', async (event, { dir, tasks, writeList, dupProdu
         results.push({ productName: t.productName, origName: t.origName, saveName: t.saveName, ok: false, reason: '下载路径越界，已拒绝写入' });
         continue;
       }
-      event.sender.send('spec-dl-progress', { done: i, total: tasks.length, name: safeName });
+      if (!event.sender.isDestroyed()) event.sender.send('spec-dl-progress', { done: i, total: tasks.length, name: safeName });
       try {
         // 官网改版后库存的是详情页路径，下载前先换成当日签名 PDF 链接
-        const realUrl = await resolveSpecPdfUrl(t.url);
+        const realUrl = await withTaskTimeout(resolveSpecPdfUrl(t.url), TASK_TIMEOUT_MS, '规格书链接解析超时（60 秒）');
         if (!realUrl || !isAllowedExternalUrl(realUrl)) throw new Error('规格书链接不在官网白名单内或详情页解析失败');
-        await downloadFile(realUrl, dest);
+        await withTaskTimeout(downloadFile(realUrl, dest), TASK_TIMEOUT_MS, '规格书下载超时（60 秒）');
         results.push({ productName: t.productName, origName: t.origName, saveName: safeName, ok: true });
       } catch (err) {
         // 失败时删掉可能残留的半截文件
@@ -837,7 +847,7 @@ ipcMain.handle('download-specs', async (event, { dir, tasks, writeList, dupProdu
         results.push({ productName: t.productName, origName: t.origName, saveName: t.saveName, ok: false, reason: err.message });
       }
     }
-    event.sender.send('spec-dl-progress', { done: tasks.length, total: tasks.length, name: '' });
+    if (!event.sender.isDestroyed()) event.sender.send('spec-dl-progress', { done: tasks.length, total: tasks.length, name: '' });
 
     const okCount = results.filter(r => r.ok).length;
     let listPath = null;

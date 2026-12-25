@@ -8,20 +8,12 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const DEST = path.join(ROOT, 'android', 'app', 'src', 'main', 'assets');
 
-function rmrf(p) {
-  if (!fs.existsSync(p)) return;
-  for (const e of fs.readdirSync(p, { withFileTypes: true })) {
-    const cur = path.join(p, e.name);
-    e.isDirectory() ? rmrf(cur) : fs.unlinkSync(cur);
-  }
-  fs.rmdirSync(p);
-}
 function copy(src, dest) {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.copyFileSync(src, dest);
 }
 
-rmrf(DEST);
+fs.rmSync(DEST, { recursive: true, force: true });
 let n = 0;
 // 1) mobile/ 全部（含 vendor/vue、assets/rules 命名规则图、logo）
 (function walk(dir, rel) {

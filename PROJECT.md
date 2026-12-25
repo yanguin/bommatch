@@ -26,7 +26,7 @@ BOM 型号匹配桌面工具（Electron + Vue2 + Element UI，Node 侧 `matcher-
 1. **编译通过**：`electron-builder` 打包成功，或前端无编译错误（Vue2 + vue-tsc 可选）。
 2. **解析/匹配回归通过**：改动 `matcher-core.js` / `matcher-resistor.js` 后跑回归测试（测试文件均在**项目根目录**）——
    - `node _test_dayi.js`（大毅电阻，基线 207 PASS / 0 FAIL，含回环自检）
-   - `node _test_multi_filter.js`（多型号筛选，基线 47 PASS / 0 FAIL，含特点整串组合回归）
+   - `node _test_multi_filter.js`（多型号筛选，基线 49 PASS / 0 FAIL，含特点整串组合 + 桶边界/2-gram 顺序回归）
    - 版本比较相关改动另跑 `node _test_version_cmp.js`（基线 57 PASS）
    - 若在技能目录，`node _test_dayi.js` 同理。
    - 安全/权限相关改动另跑 `node _test_p0_security.js`（基线 38 PASS）、`node _test_p1_security.js`（基线 40 PASS）；闸门工具序跑 `node _verify_gate_order.js`（基线 11 PASS）。
@@ -87,7 +87,7 @@ BOM 型号匹配桌面工具（Electron + Vue2 + Element UI，Node 侧 `matcher-
 - 移动端规格书下载：APK 走 Java 原生解析详情页→当日签名 PDF（官网真实 `PR-15197` 实测 463,974 字节 `%PDF-1.7`），E2E 用详情页 HTML + 签名 PDF mock 覆盖；浏览器路径受官网 CORS 限制，建议在 APK 内下载。
 - 筛选共享核心 `filter-core.js`：桌面 main.js 两处 IPC 与移动端同源直引；改动必须两端同步回归（`node _test_multi_filter.js` 47 PASS + 移动端 10 套 E2E 243 项）。
 - 技能目录 `~/.trae-cn/skills/bommatch/lib/matcher-core.js` 仍为旧逻辑（无尺寸归一修复），见下「备注」。
-- **审查报告遗留 10 项（P2×5 + P3×5，diagnosed-only，方案见 PLAN.md §4.2）**：多型号筛选/容差匹配/桌面四表列筛选/移动端校验与内存的资源优化；批量下载单任务超时、IndexedDB `db.close()`、`setInterval` 清理、`onCreateWindow` WebView 释放、`matchSpec(null,index)` 裸崩；复制格式 UI 编排同构、`JSONObject.quote` U+2028/U+2029、`sync-android-assets.js` 手写 `rmrf`、两端 `koa` 中文名不一致、`filter-core.js` 原地改入参。
+- **审查报告遗留（2026-12-24 更新）**：P0×2、P1×5、P2×5、P3-15 全部已落地（实证见 STATUS.md 首条）；余 P3-13/14/16/17 四项未实施（复制格式 UI 编排同构评估、`JSONObject.quote` U+2028/U+2029、两端 `koa` 中文名不一致、`filter-core.js` 原地改入参），方案见 PLAN.md §4.4。
 - **验证覆盖边界**：Android 6 个安全函数仅有编译 + 源码字符串断言、无 JVM 行为单测；桌面 `sandbox:true` + `preload.js` 未在真实 Electron 进程冒烟，仅 Playwright 模拟加载链；10 套 E2E 从磁盘读文件，不覆盖 APK 产物。`app-debug.apk` 为 P0 编译产物，不含 P1 的 `compareDataVersions` / `isAllowedSpecUrl`，须重编后才装机。
 
 ### 当前状态（未入库清单）

@@ -129,7 +129,7 @@
 | 命令 | 覆盖 | 当前基线 |
 |---|---|---|
 | `node _test_dayi.js` | 大毅电阻解析 + 大毅型号反解回环 | 207 PASS / 0 FAIL |
-| `node _test_multi_filter.js` | `filter-core.js` 共享筛选 + main.js IPC 接线断言 + 特点整串组合回归 | 47 PASS / 0 FAIL |
+| `node _test_multi_filter.js` | `filter-core.js` 共享筛选 + main.js IPC 接线断言 + 特点整串组合 + 桶边界/2-gram 顺序回归 | 49 PASS / 0 FAIL |
 | `node _test_version_cmp.js` | semver 版本比较 + `formatReleaseNotes` | 57 PASS / 0 FAIL |
 | `node _test_range_filter.js` | 容量/电压精确与范围筛选 | 20 PASS / 0 FAIL |
 | `node _test_copy_fmt.js` | 复制格式模板、内置预设与桌面/移动端接线 | 23 PASS / 0 FAIL |
@@ -276,7 +276,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ### 运行回归测试
 ```bash
 node _test_dayi.js            # 大毅电阻 207 PASS
-node _test_multi_filter.js    # 共享筛选 47 PASS
+node _test_multi_filter.js    # 共享筛选 49 PASS
 node _test_version_cmp.js     # 版本与 notes 57 PASS
 node _test_tpl_compile.js     # Vue 模板编译
 # 移动端 10 套 E2E（需本机 Playwright/Edge）：
@@ -517,7 +517,7 @@ node _test_dayi.js && node _test_multi_filter.js
 7. 强茂联网更新当前暂停（`QM_LIB_UPDATE_PAUSED = true`），产品库联网更新仅微容生效；强茂在线更新历史实现仅会话内生效、重启回内置库，恢复开关前须知悉此不对称
 8. 两条链路说明：真实 GitHub Release 镜像的失败路径未实测（E2E 用本地镜像重定向验证）；移动端规格书下载 APK 走 Java 原生解析详情页→签名 PDF（已实测官网真实详情页 `PR-15197` 返回 `%PDF-1.7` 463,974 字节），浏览器路径受官网 CORS 限制，建议在 APK 内下载
 9. 已知库覆盖缺口（桌面移动同源）：V561K0084X5R6R3N1P（008004 超微型）sizeInch 不识别；村田 GRM 16V X7R 100nF 库内 0603 X7R 104 仅 100V 档
-10. 安全边界：桌面与 Android 外链、规格书下载仅限 `*.viiyong.com`；移动端产品库更新须在 HTTPS 安全上下文下运行并强制校验 SHA-256，否则拒收（不静默降级）；审查报告遗留 P2×5 + P3×5 与验证覆盖边界见 PROJECT.md「已知问题」与 PLAN.md §4.4
+10. 安全边界：桌面与 Android 外链、规格书下载仅限 `*.viiyong.com`；移动端产品库更新须在 HTTPS 安全上下文下运行并强制校验 SHA-256，否则拒收（不静默降级）；审查报告 P2×5 + P3-15 已落地，余 P3-13/14/16/17 与验证覆盖边界见 PROJECT.md「已知问题」与 PLAN.md §4.4
 
 ## 发布流程（CI 自动打包 + GitHub Releases 热更新）
 

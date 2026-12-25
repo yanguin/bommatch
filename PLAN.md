@@ -96,7 +96,7 @@
 | 4 | CI 阶段 3：Android 打包 job + latest.json 元数据链 + 客户端更新模块（约 9~12 人日，方案见《CI阶段2-3实施方案.md》） | 候皇上圣裁启动 | 按 §4.3 流程分 T3.1~T3.5 推进 |
 | 5 | ~~手机端 APK 打包~~ → **已完成（2026-12-23 提前落地）**：本地 gradle 壳工程打包 + adb 装机真机核验 8 屏可用（流程见 §2.1 附）；CI 阶段 3 的正式发布链（latest.json 元数据 + 客户端更新模块）仍按原计划推进 | 已完成 | 真机 8 屏跑通 ✅（联网更新仍待 CI 阶段 3） |
 | 6 | 重编 APK（T-2）：`src/main/assets` 已同步 30 文件，但现有 `app-debug.apk` 为 P0 编译产物，不含 P1 的 `compareDataVersions` / `isAllowedSpecUrl` | 立即，装机前必做 | zip 核验两标识符存在 + 按 §2.1 附构建并启动无崩溃 |
-| 7 | 审查报告遗留 P2×5 + P3×5 共 10 项（方案见 §4.4） | 按 P2-12 → P2-8/9 → P3-16/17 顺序排期 | 各项验收见 §4.4；改共享核心须两端同步回归 |
+| 7 | ~~审查报告遗留 P2×5 + P3×5 共 10 项~~ → **P2×5 + P3-15 已完成（2026-12-24）**；余 P3-13/14/16/17 未实施 | 已完成 | P2×5 + P3-15 实证见 STATUS.md 首条；两端回归全绿 |
 | 8 | 补验证覆盖：Java 安全函数 JVM 行为单测（T-4）、桌面 Electron 真实启动冒烟（T-5）、TaskList #9 关单（T-1） | 与 P2/P3 同批，不混 P0/P1 | 单测全绿 + Electron 0 远程请求/0 console 错误 + TaskList 9/9 |
 
 ### 4.3 执行步骤（沿用既有流程）
@@ -107,21 +107,21 @@
 - 如需核对官网下架规格，对比 `git show HEAD:data/viiyong_products_full.json` 与现版 diff。
 - 安全相关改动验收 = `node _test_p0_security.js` + `node _test_p1_security.js` + `node _verify_gate_order.js` + 全量移动端 10 套 E2E（**243 项**，console 0）；权限白名单与下载路径须写成显式纯函数并配确定性单测。
 
-### 4.4 审查报告遗留待办与修复方案（2026-12-23，未实施）
+### 4.4 审查报告遗留待办与修复方案（2026-12-23 立，2026-12-24 更新）
 
-P0×2、P1×5 已落地（见 STATUS.md）；以下 10 项为 `diagnosed-only`，按实证优先级排列。原则：外科手术式最小改动；动共享核心须两端同步回归。
+P0×2、P1×5 已落地；**P2×5 + P3-15 已于 2026-12-24 落地**（实证见 STATUS.md 首条）；余 P3-13/14/16/17 未实施。原则：外科手术式最小改动；动共享核心须两端同步回归。
 
-| 编号 | 位置与根因 | 修复方案 | 验收判据 |
-|---|---|---|---|
-| P2-8 | `filter-core.js:439-520` 多型号筛选每条未命中输入全量扫 22,471 条，200 条约 450 万次扫描 | 一次预处理 `upperName`/`capacityPf`，按规格字段建桶索引，仅未命中项走全量兜底 | `_test_multi_filter.js` 47 PASS + 同机前后耗时对比显著下降 |
-| P2-9 | `matcher-core.js:2010-2090,2159-2198` 容差匹配每条 BOM 行遍历索引键做 `split('|')`/`parseFloat` | `buildIndex` 预存数值字段并按 `(volt,size,temp)` 建二级 Map | BOM 结果逐字节不变；965 行样本结果一致 |
-| P2-10 | `renderer.js:685-700,714-737,784-795,818-826` 桌面四表列筛选 computed 级联重复全表遍历 | 单趟累加各列选项，避免每列各跑一次 `applyColFiltersExcluding` + `buildColFilterOptions` | 四表结果与列选项集合不变；遍历次数由约 18 次降为 1 次 |
-| P2-11 | `mobile/app.js:503,1127,1250-1271,1288` 导入/更新只校验前 10 条、`onBomFile` 每次重建索引、`fetchFirst` 峰值约 100MB | 改全量校验（对齐桌面 `main.js:449-457`）；无系列筛选复用 `matchIndex`；减中间副本 | 10 套 E2E 243 项全绿；任意位置损坏样本均被拒 |
-| P2-12 | `main.js:764-825` 批量无单任务超时；`mobile/app.js:1090-1243,1569` IndexedDB 不 `db.close()`、`setInterval` 无清理；`MainActivity.java:117-132` 新建 WebView 未释放；`matcher-core.js:2010` `matchSpec(null,index)` 裸崩 | 逐任务超时与 sender 销毁检查；`db.close()` 与卸载清理；释放 WebView；加 null 守卫 | 超时/销毁不中断整批；无句柄泄漏；`matchSpec(null,index)` 返回明确错误 |
-| P3-13 | `renderer.js:1350-1456` vs `mobile/app.js:710-780` 复制格式 UI 编排同构（底层已共享 `copy-format-core.js`） | 评估抽共享方法层；若交互差异大于收益则保留现状并标注「有意不做抽象」 | 两端复制文本逐字一致（`_test_copy_fmt.js` 23 + `_verify_mobile_copy_e2e.js` 32） |
-| P3-14 | `MainActivity.java:225-244` `JSONObject.quote` 不转义 U+2028/U+2029 | 统一 `JSON.stringify` 序列化参数 | U+2028/U+2029 与引号样本无 JS 语法错误 |
-| P3-15 | `scripts/sync-android-assets.js:11-24` 手写 `rmrf`（`main.js:39` `enableRemoteModule` 已随 P0-1 删除） | 换 `fs.rmSync(...,{recursive:true,force:true})` | 同步 30 文件结果一致 |
-| P3-16 | `renderer.js:15` `koa:'兴亚'` vs `mobile/app.js:1011` `koa:'KOA'` | 抽共享品牌中文名常量或统一口径 | 两端品牌下拉文案一致，10 套 E2E 无回归 |
-| P3-17 | `filter-core.js:154-158` 纯函数原地改 `filterForm.productName` | 返回新表单副本 `Object.assign({}, filterForm, {productName:...})` | 入参不被修改；`_test_multi_filter.js` 47 PASS |
+| 编号 | 状态 | 位置与根因 | 修复方案 | 验收判据 |
+|---|---|---|---|---|
+| P2-8 | ✅ | `filter-core.js` 多型号筛选每条未命中输入全量扫 22,471 条，200 条约 450 万次扫描 | 一次预处理 `upperName`/`capacityPf`，按规格字段建桶索引，仅未命中项走全量兜底 | `_test_multi_filter.js` **49 PASS**；200 输入 431ms→97ms，SHA256 一致 |
+| P2-9 | ✅ | `matcher-core.js` 容差匹配每条 BOM 行遍历索引键做 `split('|')`/`parseFloat` | `buildIndex` 预存数值字段并按 `(volt,size,temp)` 建二级 Map | 965 行 BOM SHA256 逐字节不变；500 次容差 451ms→7ms |
+| P2-10 | ✅ | `renderer.js` 桌面四表列筛选 computed 级联重复全表遍历 | 单趟累加各列选项，避免每列各跑一次 `applyColFiltersExcluding` + `buildColFilterOptions` | 四表结果与列选项集合不变；遍历 25 次→1 次 |
+| P2-11 | ✅ | `mobile/app.js` 导入/更新只校验前 10 条、`onBomFile` 每次重建索引、`fetchFirst` 峰值约 100MB | 改全量校验（对齐桌面 `main.js`）；无系列筛选复用 `matchIndex`；减中间副本 | 10 套 E2E 243 项全绿；第 500 条损坏/重复/total 不符均被拒 |
+| P2-12 | ✅ | `main.js` 批量无单任务超时；`mobile/app.js` IndexedDB 不 `db.close()`、`setInterval` 无清理；`MainActivity.java` 新建 WebView 未释放；`matcher-core.js` `matchSpec(null,index)` 裸崩 | 逐任务超时与 sender 销毁检查；`db.close()` 与卸载清理；释放 WebView；加 null 守卫 | 超时/销毁不中断整批；无句柄泄漏；`matchSpec(null,index)` 返回明确错误 |
+| P3-13 | 未实施 | `renderer.js` vs `mobile/app.js` 复制格式 UI 编排同构（底层已共享 `copy-format-core.js`） | 评估抽共享方法层；若交互差异大于收益则保留现状并标注「有意不做抽象」 | 两端复制文本逐字一致（`_test_copy_fmt.js` 23 + `_verify_mobile_copy_e2e.js` 32） |
+| P3-14 | 未实施 | `MainActivity.java` `JSONObject.quote` 不转义 U+2028/U+2029 | 统一 `JSON.stringify` 序列化参数 | U+2028/U+2029 与引号样本无 JS 语法错误 |
+| P3-15 | ✅ | `scripts/sync-android-assets.js` 手写 `rmrf` | 换 `fs.rmSync(...,{recursive:true,force:true})` | 同步 30 文件结果一致 |
+| P3-16 | 未实施 | `renderer.js` `koa:'兴亚'` vs `mobile/app.js` `koa:'KOA'` | 抽共享品牌中文名常量或统一口径 | 两端品牌下拉文案一致，10 套 E2E 无回归 |
+| P3-17 | 未实施 | `filter-core.js` 纯函数原地改 `filterForm.productName` | 返回新表单副本 `Object.assign({}, filterForm, {productName:...})` | 入参不被修改；`_test_multi_filter.js` 49 PASS |
 
 **闭环事项**：① T-2 重编 APK（见 §4.2 待办 6）；② T-1 关 TaskList #9；③ T-4 Java 安全函数抽纯函数加 JVM 行为单测；④ T-5 桌面 Electron 真实启动冒烟；⑤ T-6 技能加载器缓存已实证消除（Skill 加载返回含新 D12 条文）；⑥ T-7 Git 推送：`origin`（Gitee）可达，`github` 远端网络不可达（schannel 502 / CONNECT 502 / 低速超时）；⑦ T-8 装机按本章 §2.1 附第 4 步边界执行，不截图、不代操作手机功能。

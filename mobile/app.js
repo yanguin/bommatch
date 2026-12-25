@@ -534,7 +534,10 @@ new Vue({
       try {
         const buf = new Uint8Array(await file.arrayBuffer());
         const wb = window.XLSX.read(buf, { type: 'array' });
-        const index = MC.buildIndex(this.wrData, this.bomSeries.length ? this.bomSeries.slice() : null).index;
+        // P2-11：未选系列直接复用 applyWr 预建的 matchIndex，避免每次选文件重建 22,471 条索引
+        const index = this.bomSeries.length
+          ? MC.buildIndex(this.wrData, this.bomSeries.slice()).index
+          : this.matchIndex;
         const fuzzy = Math.max(0, Math.min(50, +this.bomFuzzy || 0)) / 100;
         const descCol = (this.bomDescCol || '物料描述').trim() || '物料描述';
         const sheets = [];
@@ -1154,34 +1157,44 @@ new Vue({
     idbAll() {
       return this.idbOpen().then(db => new Promise((resolve, reject) => {
         const rq = db.transaction('tabs', 'readonly').objectStore('tabs').getAll();
-        rq.onsuccess = () => resolve(rq.result || []);
-        rq.onerror = () => reject(rq.error);
+        rq.onsuccess = () => { const out = rq.result || []; db.close(); resolve(out); };
+        rq.onerror = () => { db.close(); reject(rq.error); };
       }));
     },
     idbPut(tab) {
       return this.idbOpen().then(db => new Promise((resolve, reject) => {
         const tx = db.transaction('tabs', 'readwrite');
         tx.objectStore('tabs').put(tab);
-        tx.oncomplete = resolve;
-        tx.onerror = () => reject(tx.error);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
       }));
     },
     idbDel(id) {
       return this.idbOpen().then(db => new Promise((resolve, reject) => {
         const tx = db.transaction('tabs', 'readwrite');
         tx.objectStore('tabs').delete(id);
-        tx.oncomplete = resolve;
-        tx.onerror = () => reject(tx.error);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
       }));
     },
     // ---------- 产品库管理：导入 / 校验 / 恢复 / 历史（IndexedDB 持久化，重启后仍生效） ----------
     // 校验 JSON 产品库：{list:[...]}，条目须带 productName（与匹配索引对齐）
+    // P2-11：改全量校验，对齐桌面 main.js validateProductJson（total/list 一致、逐条 productName、无重复料号）
     validateLibJson(obj) {
       if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return '不是 JSON 对象（须为 {"list":[…]} 结构）';
       if (!Array.isArray(obj.list)) return '缺少 list 数组字段（须为 {"list":[…]} 结构）';
       if (!obj.list.length) return 'list 为空数组，无有效数据';
-      const bad = obj.list.slice(0, 10).filter(p => !p || typeof p !== 'object' || typeof p.productName !== 'string' || !p.productName.trim());
-      if (bad.length) return '条目缺少 productName 字段（前 10 条中有 ' + bad.length + ' 条不合格），无法建匹配索引';
+      const total = Number(obj.total);
+      if (obj.list.length !== total) return `total(${obj.total}) 与 list 条数(${obj.list.length}) 不一致`;
+      const seen = new Set();
+      for (let i = 0; i < obj.list.length; i++) {
+        const p = obj.list[i];
+        if (!p || typeof p !== 'object' || typeof p.productName !== 'string' || !p.productName.trim()) {
+          return `第 ${i + 1} 条缺少 productName 字段，无法建匹配索引`;
+        }
+        if (seen.has(p.productName)) return `存在重复料号：${p.productName}`;
+        seen.add(p.productName);
+      }
       return '';
     },
     async onLibFile(e) {
@@ -1262,39 +1275,39 @@ new Vue({
     libGetCurrent() {
       return this.libIdbOpen().then(db => new Promise((resolve, reject) => {
         const rq = db.transaction('current', 'readonly').objectStore('current').get('wr');
-        rq.onsuccess = () => resolve(rq.result || null);
-        rq.onerror = () => reject(rq.error);
+        rq.onsuccess = () => { const out = rq.result || null; db.close(); resolve(out); };
+        rq.onerror = () => { db.close(); reject(rq.error); };
       }));
     },
     libPutCurrent(rec) {
       return this.libIdbOpen().then(db => new Promise((resolve, reject) => {
         const tx = db.transaction('current', 'readwrite');
         tx.objectStore('current').put(rec);
-        tx.oncomplete = resolve;
-        tx.onerror = () => reject(tx.error);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
       }));
     },
     libDelCurrent() {
       return this.libIdbOpen().then(db => new Promise((resolve, reject) => {
         const tx = db.transaction('current', 'readwrite');
         tx.objectStore('current').delete('wr');
-        tx.oncomplete = resolve;
-        tx.onerror = () => reject(tx.error);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
       }));
     },
     libGetAllHistory() {
       return this.libIdbOpen().then(db => new Promise((resolve, reject) => {
         const rq = db.transaction('history', 'readonly').objectStore('history').getAll();
-        rq.onsuccess = () => resolve(rq.result || []);
-        rq.onerror = () => reject(rq.error);
+        rq.onsuccess = () => { const out = rq.result || []; db.close(); resolve(out); };
+        rq.onerror = () => { db.close(); reject(rq.error); };
       }));
     },
     libPutHistory(rec) {
       return this.libIdbOpen().then(db => new Promise((resolve, reject) => {
         const tx = db.transaction('history', 'readwrite');
         tx.objectStore('history').put(rec);
-        tx.oncomplete = resolve;
-        tx.onerror = () => reject(tx.error);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
       }));
     },
     // ---------- 联网更新：拉取 release 资产（meta 先行 → 比对 → 下载 → 校验 → 生效） ----------
@@ -1324,7 +1337,12 @@ new Vue({
               if (total) onPct(Math.min(99, Math.round(got / total * 100)));
             }
             onPct(100);
-            return new Blob(chunks).arrayBuffer();
+            // P2-11：直拼连续缓冲区，去掉 new Blob(chunks).arrayBuffer() 的额外整份拷贝
+            if (chunks.length === 1) return chunks[0].buffer;
+            const out = new Uint8Array(got);
+            let off = 0;
+            for (const c of chunks) { out.set(c, off); off += c.length; }
+            return out.buffer;
           } finally { clearTimeout(timer); }
         } catch (e) { lastErr = e; }
       }
@@ -1343,8 +1361,16 @@ new Vue({
       let obj;
       try { obj = JSON.parse(text); } catch (e) { throw new Error('JSON 解析失败：' + e.message); }
       if (!Array.isArray(obj.list) || !obj.list.length) throw new Error(m.file + ' 缺少非空 list 数组');
-      const bad = obj.list.slice(0, 10).filter(p => !p || typeof p !== 'object' || typeof p[nameField] !== 'string' || !p[nameField].trim());
-      if (bad.length) throw new Error('条目缺少 ' + nameField + ' 字段，疑似损坏数据');
+      // P2-11：全量逐条校验（原仅查前 10 条，第 11 条起损坏可漏网）
+      const seen = new Set();
+      for (let i = 0; i < obj.list.length; i++) {
+        const p = obj.list[i];
+        if (!p || typeof p !== 'object' || typeof p[nameField] !== 'string' || !p[nameField].trim()) {
+          throw new Error('第 ' + (i + 1) + ' 条缺少 ' + nameField + ' 字段，疑似损坏数据');
+        }
+        if (seen.has(p[nameField])) throw new Error('存在重复料号：' + p[nameField]);
+        seen.add(p[nameField]);
+      }
       if (obj.list.length !== m.count) throw new Error('条数不符：远端应 ' + m.count.toLocaleString() + ' 条，实得 ' + obj.list.length.toLocaleString() + ' 条（疑似传输截断）');
       if (!m.sha256 || !/^[a-f0-9]{64}$/i.test(m.sha256)) throw new Error('远端元数据缺少有效 SHA-256，已拒绝更新');
       const hex = await this.sha256Hex(arrayBuf);
@@ -1621,7 +1647,17 @@ new Vue({
       }, 260);
     }
   },
-  created() { this.loadRecent(); this.loadCustomTabs(); this.loadCopyCfg(); this.boot(); /* 相对时间每 60 秒重算 */ setInterval(() => this.refreshAges(), 60000); /* 封面兜底：任何环境 8 秒内必退场，避免遮罩卡死点不动 */ setTimeout(() => { this.splash = false; }, 8000); },
+  created() {
+    this.loadRecent(); this.loadCustomTabs(); this.loadCopyCfg(); this.boot();
+    /* P2-12：定时器句柄留存，页面卸载时清理 */
+    this._ageTimer = setInterval(() => this.refreshAges(), 60000);
+    this._splashTimer = setTimeout(() => { this.splash = false; }, 8000); /* 封面兜底：任何环境 8 秒内必退场 */
+  },
+  beforeDestroy() {
+    clearInterval(this._ageTimer);
+    clearTimeout(this._splashTimer);
+    clearTimeout(this._ivCloseTimer);
+  },
   mounted() {
     window.addEventListener('popstate', () => {
       const wasViewer = this.viewer.open;

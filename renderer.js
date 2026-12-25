@@ -65,9 +65,57 @@ function buildColFilterOptions(rows, field, getter, sortFn) {
       countMap.set(item, (countMap.get(item) || 0) + 1);
     }
   }
+  return sortedColOptions(countMap, sortFn);
+}
+// 计数 Map → 选项数组（统一排序与显示格式）
+function sortedColOptions(countMap, sortFn) {
   const arr = [...countMap.keys()];
   arr.sort(sortFn || ((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
   return arr.map(v => ({ text: `${v}（${countMap.get(v)}）`, value: v, name: String(v), count: countMap.get(v) }));
+}
+// P2-10 单趟级联选项统计：每列选项基于「其他列已生效筛选均通过」的行集（本列不参与）。
+// 行只可能属于 0 个、1 个或全部列的基准集（取决于它未通过几个已生效列），
+// 故一次遍历累加所有列的计数，等价于每列各跑一次 applyColFiltersExcluding + 计数。
+// onInclude(field, row) 供调用方在同一趟内做附带统计（如「暂无匹配」行数）。
+function cascadingColOptionCounts(rows, fields, active, getters, onInclude, countGetters) {
+  const counts = {};
+  for (const f of fields) counts[f] = new Map();
+  const activeFields = [];
+  for (const f of Object.keys(active || {})) {
+    const vals = active[f];
+    if (vals && vals.length > 0) {
+      activeFields.push([f, vals, (getters && getters[f]) || (r => r[f])]);
+    }
+  }
+  const add = (f, r) => {
+    const get = (countGetters && countGetters[f]) || (getters && getters[f]) || (r => r[f]);
+    const v = get(r);
+    const list = Array.isArray(v) ? v : [v];
+    const map = counts[f];
+    for (const item of list) {
+      if (item === undefined || item === null || item === '') continue;
+      map.set(item, (map.get(item) || 0) + 1);
+    }
+    if (onInclude) onInclude(f, r);
+  };
+  if (activeFields.length === 0) {
+    for (const r of rows) for (const f of fields) add(f, r);
+    return counts;
+  }
+  for (const r of rows) {
+    let failedField = null, failedCount = 0;
+    for (const [f, vals, get] of activeFields) {
+      const v = get(r);
+      const hit = Array.isArray(v) ? v.some(x => vals.includes(x)) : vals.includes(v);
+      if (!hit) { failedField = f; failedCount++; if (failedCount > 1) break; }
+    }
+    if (failedCount === 0) {
+      for (const f of fields) add(f, r);
+    } else if (failedCount === 1) {
+      add(failedField, r);
+    }
+  }
+  return counts;
 }
 // 行过滤：active 为 {field: 勾选值数组}；getters[field] 可配取值器（返回数组 = 任一命中即保留该行）
 function applyColFilters(results, active, getters) {
@@ -83,18 +131,6 @@ function applyColFilters(results, active, getters) {
     });
   }
   return out;
-}
-// 级联列筛选的选项基准行集：应用除 excludeField 外的已勾筛选（本列自身不参与，
-// 否则本列选项只会剩已勾值；2026-11-11 皇上钦定联动语义）
-function applyColFiltersExcluding(rows, active, excludeField, getters) {
-  const rest = {};
-  for (const f of Object.keys(active)) {
-    if (f === excludeField) continue;
-    const v = active[f];
-    if (v && v.length > 0) rest[f] = v;
-  }
-  if (Object.keys(rest).length === 0) return rows;
-  return applyColFilters(rows, rest, getters);
 }
 // 空白筛选状态 map（键须先声明，Vue2 才能响应式赋值）
 const emptyColFilterActive = fields => fields.reduce((m, f) => (m[f] = [], m), {});
@@ -689,16 +725,15 @@ new Vue({
       const rows = (this.currentSheet && this.currentSheet.data && this.currentSheet.data.tableData) || [];
       if (rows.length === 0) return {};
       const g = this.bomColFilterGetters;
-      const base = f => applyColFiltersExcluding(rows, this.bomColFilterActive, f, g);
+      const letters = (this.currentSheet.displayLetters || []).map(l => 'letter_' + l);
+      const fields = ['desc', 'status', 'matchCount', ...letters];
+      const counts = cascadingColOptionCounts(rows, fields, this.bomColFilterActive, g);
       const opts = {
-        desc: buildColFilterOptions(base('desc'), 'desc'),
-        status: buildColFilterOptions(base('status'), 'status'),
-        matchCount: buildColFilterOptions(base('matchCount'), 'matchCount', null, (a, b) => a - b)
+        desc: sortedColOptions(counts.desc),
+        status: sortedColOptions(counts.status),
+        matchCount: sortedColOptions(counts.matchCount, (a, b) => a - b)
       };
-      for (const letter of (this.currentSheet.displayLetters || [])) {
-        const field = 'letter_' + letter;
-        opts[field] = buildColFilterOptions(base(field), field, g[field]);
-      }
+      for (const field of letters) opts[field] = sortedColOptions(counts[field]);
       return opts;
     },
 
@@ -718,24 +753,27 @@ new Vue({
       const empty = { productName: [], inputName: [], features: [], hitCount: [], size: [], tempCharacteristics: [], capacity: [], capacityDeviation: [], voltage: [] };
       if (!this.filterResult) return empty;
       const g = this.colFilterGetters;
-      const base = f => applyColFiltersExcluding(this.filterResult, this.colFilterActive, f, g);
-      const productRows = base('productName');
-      const productOpts = buildColFilterOptions(productRows, 'productName'); // 字符串序
-      // 暂无匹配占位行 productName 为空串，build 取不到；补哨兵选项，让表头能筛出暂无匹配行
-      const unmatchedCount = productRows.filter(r => r.unmatched).length;
+      const fields = Object.keys(empty);
+      let unmatchedCount = 0;
+      // 暂无匹配占位行 productName 为空串，计数取不到；在同一趟内补计哨兵选项
+      // 选项计数按原始 productName 取值（空串跳过），而生效筛选仍用 g.productName 的哨兵映射
+      const cg = Object.assign({}, g, { productName: r => r.productName });
+      const counts = cascadingColOptionCounts(this.filterResult, fields, this.colFilterActive, g,
+        (f, r) => { if (f === 'productName' && r.unmatched) unmatchedCount++; }, cg);
+      const productOpts = sortedColOptions(counts.productName); // 字符串序
       if (unmatchedCount > 0) productOpts.push({ text: `暂无匹配（${unmatchedCount}）`, value: UNMATCHED_FILTER_KEY, name: '暂无匹配', count: unmatchedCount });
       return {
         productName: productOpts,
-        inputName: buildColFilterOptions(base('inputName'), 'inputName'), // 多型号态才有值；单型号态该列不渲染，空数组无碍
+        inputName: sortedColOptions(counts.inputName), // 多型号态才有值；单型号态该列不渲染，空数组无碍
         // 产品特点：下拉选项 = 整串特点组合（如「A系列 AEC-Q200 弯曲裂纹 软端子 RoHS REACH」），
         // 非拆散的单标签；勾选 = 整串精确等值匹配（2026-11-11 皇上纠错）
-        features: buildColFilterOptions(base('features'), 'features', r => this.featureCombo(r)),
-        hitCount: buildColFilterOptions(base('hitCount'), 'hitCount', r => (r.hitCount || 0), (a, b) => a - b),
-        size: buildColFilterOptions(base('size'), 'size'), // 字符串序即英寸码序（01005 < 0201 < 0402 < ...）
-        tempCharacteristics: buildColFilterOptions(base('tempCharacteristics'), 'tempCharacteristics'),
-        capacity: buildColFilterOptions(base('capacity'), 'capacity', null, makeNumericSort(capacityToPf)),
-        capacityDeviation: buildColFilterOptions(base('capacityDeviation'), 'capacityDeviation', null, makeNumericSort(deviationToNum)),
-        voltage: buildColFilterOptions(base('voltage'), 'voltage', null, makeNumericSort(parseNum))
+        features: sortedColOptions(counts.features),
+        hitCount: sortedColOptions(counts.hitCount, (a, b) => a - b),
+        size: sortedColOptions(counts.size), // 字符串序即英寸码序（01005 < 0201 < 0402 < ...）
+        tempCharacteristics: sortedColOptions(counts.tempCharacteristics),
+        capacity: sortedColOptions(counts.capacity, makeNumericSort(capacityToPf)),
+        capacityDeviation: sortedColOptions(counts.capacityDeviation, makeNumericSort(deviationToNum)),
+        voltage: sortedColOptions(counts.voltage, makeNumericSort(parseNum))
       };
     },
 
@@ -788,11 +826,10 @@ new Vue({
       if (!this.qmFilterResult) return {};
       const numSort = makeNumericSort(parseNum);
       const strFields = ['partNumber', 'package', 'polarity', 'config'];
-      const base = f => applyColFiltersExcluding(this.qmFilterResult, this.qmColFilterActive, f);
+      const counts = cascadingColOptionCounts(this.qmFilterResult, QM_FILTER_FIELDS, this.qmColFilterActive);
       const opts = {};
       for (const f of QM_FILTER_FIELDS) {
-        opts[f] = buildColFilterOptions(base(f), f, null,
-          strFields.includes(f) ? undefined : numSort);
+        opts[f] = sortedColOptions(counts[f], strFields.includes(f) ? undefined : numSort);
       }
       return opts;
     },
@@ -820,11 +857,9 @@ new Vue({
     // 大毅表头列筛选选项（级联联动：每列基于其他列筛完剩下的行，本列排除）
     dyColFilterOptions() {
       if (!this.dyResult) return {};
-      const base = f => applyColFiltersExcluding(this.dyResult, this.dyColFilterActive, f);
+      const counts = cascadingColOptionCounts(this.dyResult, DY_FILTER_FIELDS, this.dyColFilterActive);
       const opts = {};
-      for (const f of DY_FILTER_FIELDS) {
-        opts[f] = buildColFilterOptions(base(f), f);
-      }
+      for (const f of DY_FILTER_FIELDS) opts[f] = sortedColOptions(counts[f]);
       return opts;
     },
 

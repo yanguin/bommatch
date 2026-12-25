@@ -1966,6 +1966,9 @@ function getSeries(productName) {
 function buildIndex(products, selectedSeries) {
   const list = products.list || [];
   const index = new Map();
+  // P2-9：预存数值字段并按 (volt,size,temp) 建二级 Map，消除容差匹配时逐键 split('|')/parseFloat
+  const byVoltSize = new Map(); // `${volt}|${sz}` → Map<temp, entries[]>
+  let order = 0;
 
   for (const it of list) {
     const series = getSeries(it.productName);
@@ -1984,14 +1987,23 @@ function buildIndex(products, selectedSeries) {
     const key = `${cap}|${volt}|${temp}|${sz}`;
     if (!index.has(key)) index.set(key, []);
 
-    index.get(key).push({
+    const entry = {
       name: it.productName,
       dev: normDev(it.capacityDeviation),
       series: series,
-      specs: it.specs || []
-    });
+      specs: it.specs || [],
+      cap, volt, temp, sz, order: order++
+    };
+    index.get(key).push(entry);
+
+    const vk = `${volt}|${sz}`;
+    let byTemp = byVoltSize.get(vk);
+    if (!byTemp) { byTemp = new Map(); byVoltSize.set(vk, byTemp); }
+    if (!byTemp.has(temp)) byTemp.set(temp, []);
+    byTemp.get(temp).push(entry);
   }
 
+  index.__fast = { byVoltSize };
   return { index, total: list.length };
 }
 
@@ -2010,6 +2022,14 @@ function capMatchWithinTolerance(cap1, cap2, tolerance = 0.05) {
 function matchSpec(spec, index, options = {}) {
   const { exactFirst = true, fuzzyTolerance = 0.05 } = options;
 
+  // P2-12：空规格守卫，返回明确错误且保持调用方安全字段形状
+  if (!spec || typeof spec !== 'object') {
+    return { items: [], names: [], status: '暂无匹配', matchType: 'none', error: '规格参数为空' };
+  }
+  if (!index || typeof index.entries !== 'function') {
+    return { items: [], names: [], status: '暂无匹配', matchType: 'none', error: '产品索引未构建' };
+  }
+
   // 精确匹配
   // 尺寸统一归一为英制码：索引 key 存的是 sizeInch() 后的裸英制码（如 "1210"），
   // 而微容型号解析 (parseProductName) 输出的是显示格式 "1210/3225M"，两者必须对齐
@@ -2019,11 +2039,23 @@ function matchSpec(spec, index, options = {}) {
 
   // 介质缺失时，忽略介质维度匹配（按 容量/电压/尺寸 匹配）
   if ((!cands || cands.length === 0) && spec.temp === '') {
-    cands = [];
-    for (const [k, items] of index.entries()) {
-      const [capStr, voltStr, , sizeStr] = k.split('|');
-      if (parseFloat(capStr) === spec.cap && parseFloat(voltStr) === spec.volt && sizeStr === specSize) {
-        cands.push(...items);
+    if (index.__fast) {
+      // 原实现 split('|') 跳过 temp 段，即介质维度完全放开
+      const byTemp = index.__fast.byVoltSize.get(`${spec.volt}|${specSize}`);
+      cands = [];
+      if (byTemp) {
+        for (const grp of byTemp.values()) {
+          for (const c of grp) if (c.cap === spec.cap) cands.push(c);
+        }
+        cands.sort((a, b) => a.order - b.order);
+      }
+    } else {
+      cands = [];
+      for (const [k, items] of index.entries()) {
+        const [capStr, voltStr, , sizeStr] = k.split('|');
+        if (parseFloat(capStr) === spec.cap && parseFloat(voltStr) === spec.volt && sizeStr === specSize) {
+          cands.push(...items);
+        }
       }
     }
   }
@@ -2057,22 +2089,37 @@ function matchSpec(spec, index, options = {}) {
     return { items: [], names: [], status: '暂无匹配', matchType: 'none' };
   }
 
-  // 容差匹配（容量在一定误差范围内）
+  // 容差匹配（容量在一定误差范围内）：走二级索引，仅查 (volt,size) 桶；介质为空时放开全部介质
   const fuzzyResults = [];
-  for (const [k, items] of index.entries()) {
-    const [capStr, voltStr, tempStr, sizeStr] = k.split('|');
-    const cap = parseFloat(capStr);
-    const volt = parseFloat(voltStr);
+  if (index.__fast) {
+    const byTemp = index.__fast.byVoltSize.get(`${spec.volt}|${specSize}`);
+    if (byTemp) {
+      const groups = spec.temp !== '' ? [byTemp.get(spec.temp)].filter(Boolean) : Array.from(byTemp.values());
+      for (const grp of groups) {
+        for (const c of grp) {
+          if (spec.series && c.series !== spec.series) continue;
+          if (capMatchWithinTolerance(c.cap, spec.cap, fuzzyTolerance)) fuzzyResults.push(c);
+        }
+      }
+      // 还原原 index.entries() 插入顺序，保证返回名称序列逐字节不变
+      if (fuzzyResults.length > 1) fuzzyResults.sort((a, b) => a.order - b.order);
+    }
+  } else {
+    for (const [k, items] of index.entries()) {
+      const [capStr, voltStr, tempStr, sizeStr] = k.split('|');
+      const cap = parseFloat(capStr);
+      const volt = parseFloat(voltStr);
 
-    // 检查电压、尺寸是否完全匹配；介质非空时才检查介质
-    if (volt !== spec.volt || sizeStr !== specSize) continue;
-    if (spec.temp !== '' && tempStr !== spec.temp) continue;
+      // 检查电压、尺寸是否完全匹配；介质非空时才检查介质
+      if (volt !== spec.volt || sizeStr !== specSize) continue;
+      if (spec.temp !== '' && tempStr !== spec.temp) continue;
 
-    // 检查容量是否在容差范围内
-    if (capMatchWithinTolerance(cap, spec.cap, fuzzyTolerance)) {
-      for (const c of items) {
-        if (spec.series && c.series !== spec.series) continue;
-        fuzzyResults.push(c);
+      // 检查容量是否在容差范围内
+      if (capMatchWithinTolerance(cap, spec.cap, fuzzyTolerance)) {
+        for (const c of items) {
+          if (spec.series && c.series !== spec.series) continue;
+          fuzzyResults.push(c);
+        }
       }
     }
   }

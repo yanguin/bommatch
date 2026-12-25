@@ -74,31 +74,34 @@ const jsonl = path.join(process.env.USERPROFILE || 'C:/Users/yangu',
   '.workbuddy/projects/c-Users-yangu-Desktop-viiyong-bommatch/b7f9f978-8587-4f8b-8553-d19be9868ab8.jsonl');
 if (fs.existsSync(jsonl)) {
   const lines = fs.readFileSync(jsonl, 'utf8').split('\n').filter(Boolean);
-  const userStarts = [];
+  const userTurns = [];
   lines.forEach((l, i) => {
     let o;
     try { o = JSON.parse(l); } catch (e) { return; }
-    if (o.type === 'message' && o.role === 'user' &&
-        (o.content || []).some(p => /<user_query>/.test(p.text || '') && !/<\/cb_summary>/.test(p.text || ''))) {
-      userStarts.push(i);
+    if (o.type === 'message' && o.role === 'user') {
+      const text = (o.content || []).map(p => p.text || '').join('');
+      if (/<user_query>/.test(text) && !/<\/cb_summary>/.test(text)) userTurns.push({ line: i, text });
     }
   });
+  // 按 user_query 关键字定位历史轮（不随后续新增轮次漂移）
   const history = [
-    { label: '审查报告轮', expectFront: 18 },
-    { label: 'P0 落地轮', expectFront: 177 },
-    { label: 'P1 落地轮', expectFront: 422 },
-    { label: 'D1–D12 复核轮', expectFront: 646 }
+    { label: '审查报告轮', match: '请审查当前项目的代码', endMatch: '两个 P0 优先级改进项', expectFront: 18 },
+    { label: 'P0 落地轮', match: '两个 P0 优先级改进项', endMatch: 'P1 问题清单中的每个问题', expectFront: 177 },
+    { label: 'P1 落地轮', match: 'P1 问题清单中的每个问题', endMatch: '对 D1 到 D12 的全部条目逐项进行复核', expectFront: 422 },
+    { label: 'D1–D12 复核轮', match: '对 D1 到 D12 的全部条目逐项进行复核', endMatch: '针对 D12 的前置加载项', expectFront: 646 }
   ];
-  // 取最后 5 个用户轮：4 个历史 HIT + 当前修复轮（截至校验时刻应 0 次加载）
-  const tail = userStarts.slice(-5);
-  history.forEach((t, k) => {
-    const start = tail[k], end = tail[k + 1] - 1;
+  history.forEach((t) => {
+    const idx = userTurns.findIndex(u => u.text.includes(t.match));
+    const nxt = userTurns.findIndex(u => u.text.includes(t.endMatch));
+    if (idx < 0 || nxt < 0) { check(false, `[实证] ${t.label} 未定位到用户轮`); return; }
+    const start = userTurns[idx].line;
+    const end = Math.max(start, userTurns[nxt].line - 1);
     const ev = extractTurnEvents(lines, start, end);
     const r = checkGateOrder(ev);
     check(!r.ok && ev.some(e => e.name === 'Skill' && e.skill === GATE_SKILL && e.line === t.expectFront),
       `[实证] ${t.label} 复现前置加载@${t.expectFront} → ${r.hits.join('；')}`);
   });
-  const curStart = tail[4], curEnd = lines.length - 1;
+  const curStart = userTurns[userTurns.length - 1].line, curEnd = lines.length - 1;
   const curEv = extractTurnEvents(lines, curStart, curEnd);
   const loaded = curEv.filter(e => e.name === 'Skill' && e.skill === GATE_SKILL);
   check(loaded.length === 0, `[实证] 当前 D12 修复轮截至校验时刻 0 次前置加载（工具调用 ${curEv.length} 个，条文用 Read 读取）`);
